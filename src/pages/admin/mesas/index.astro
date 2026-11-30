@@ -1,0 +1,15 @@
+---
+import SeatingPlanner from '../../../components/SeatingPlanner.svelte';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { getAdminSession } from '../../../lib/server/admin-auth';
+
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+const admin = await getAdminSession(Astro.cookies);
+if (!admin) return Astro.redirect('/admin/login');
+---
+
+<AdminLayout title="Plano de mesas | Boda Edgar & Brenda">
+  <SeatingPlanner client:load />
+</AdminLayout>

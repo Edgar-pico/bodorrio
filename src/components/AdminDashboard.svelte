@@ -229,7 +229,7 @@ function whatsappMessage(guest: Guest) {
 
 <header class="admin-header">
   <a class="brand" href="/">E <i>&</i> B</a>
-  <div><span>Hola, {displayName}</span><button type="button" onclick={logout}>Cerrar sesión</button></div>
+  <div><span>Hola, {displayName}</span><a class="admin-nav-link" href="/admin/mesas">Plano de mesas</a><button type="button" onclick={logout}>Cerrar sesión</button></div>
 </header>
 
 <main class="dashboard-shell">
@@ -345,6 +345,7 @@ function whatsappMessage(guest: Guest) {
   .brand { color: var(--gold); font-family: var(--serif); font-size: 1.55rem; text-decoration: none; }
   .brand i { font-size: .75em; }
   .admin-header div { display: flex; align-items: center; gap: 1rem; color: var(--muted); font-size: .8rem; }
+  .admin-nav-link { display: inline-flex; align-items: center; min-height: 40px; padding: .3rem .5rem; color: var(--sage-dark); font-size: .85rem; font-weight: 700; text-underline-offset: .2em; white-space: nowrap; }
   .admin-header button { padding: .55rem .8rem; border: 1px solid rgba(70,80,68,.22); background: transparent; color: var(--sage-dark); cursor: pointer; }
   .dashboard-shell { width: min(1240px, calc(100% - 2rem)); margin: 0 auto; padding: clamp(2rem, 5vw, 4rem) 0 5rem; }
   .dashboard-intro { display: grid; grid-template-columns: 1fr minmax(280px, 380px); gap: 2rem; align-items: end; }

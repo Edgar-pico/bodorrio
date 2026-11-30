@@ -1,0 +1,81 @@
+import type { SeatingChange, SeatingPerson, SeatingPlan } from './seating';
+
+const storageKey = 'bodorrio.seating-demo.v1';
+
+const individualNames = ['Ana Torres', 'Diego Lozano', 'Lucía Pérez', 'Mateo Díaz', 'Sofía Ríos', 'Gabriel Vega'];
+const people: SeatingPerson[] = individualNames.map((name, index) => ({
+  id: `invitado-${index + 1}`,
+  name,
+  invitationName: name,
+  invitationCode: `DEMO-0${index + 1}`,
+  kind: 'adult',
+  requiresName: false
+}));
+people.push(
+  { id: 'grupo-1-adulto-1', name: 'Adulto 1', invitationName: 'Familia Reyes', invitationCode: 'DEMO-07', kind: 'adult', requiresName: true },
+  { id: 'grupo-1-adulto-2', name: 'Adulto 2', invitationName: 'Familia Reyes', invitationCode: 'DEMO-07', kind: 'adult', requiresName: true },
+  { id: 'grupo-1-nino-1', name: 'Niño/a 1', invitationName: 'Familia Reyes', invitationCode: 'DEMO-07', kind: 'child', requiresName: true },
+  { id: 'grupo-2-adulto-1', name: 'Adulto 1', invitationName: 'Familia Ibarra', invitationCode: 'DEMO-08', kind: 'adult', requiresName: true },
+  { id: 'grupo-2-nino-1', name: 'Niño/a 1', invitationName: 'Familia Ibarra', invitationCode: 'DEMO-08', kind: 'child', requiresName: true }
+);
+
+function createDemoPlan(): SeatingPlan {
+  const tables: SeatingPlan['tables'] = Array.from({ length: 20 }, (_, index) => ({
+    id: `mesa-${index + 1}`,
+    number: index + 1,
+    shape: index < 10 ? 'round' : 'square',
+    seats: Array.from({ length: 10 }, (_, seatIndex) => ({
+      id: `mesa-${index + 1}-silla-${seatIndex + 1}`,
+      number: seatIndex + 1,
+      personId: null,
+      personName: null
+    }))
+  }));
+
+  tables[0].seats[0].personId = people[0].id;
+  tables[0].seats[0].personName = people[0].name;
+  tables[10].seats[2].personId = people[1].id;
+  tables[10].seats[2].personName = people[1].name;
+
+  return { tables, people };
+}
+
+export function getDemoSeatingPlan(): SeatingPlan {
+  const saved = localStorage.getItem(storageKey);
+  return saved ? JSON.parse(saved) as SeatingPlan : createDemoPlan();
+}
+
+export function changeDemoSeatingPlan(change: SeatingChange): SeatingPlan {
+  const plan = getDemoSeatingPlan();
+
+  if (change.action === 'shape') {
+    const table = plan.tables.find((item) => item.id === change.tableId);
+    if (!table) throw new Error('La mesa ya no está disponible.');
+    table.shape = change.shape;
+  } else {
+    const seats = plan.tables.flatMap((table) => table.seats);
+    const seat = seats.find((item) => item.id === change.seatId);
+    if (!seat || seat.personId !== change.previousPersonId) {
+      throw new Error('Esta silla cambió. Actualiza el plano y vuelve a intentarlo.');
+    }
+
+    if (change.action === 'assign') {
+      const person = plan.people.find((item) => item.id === change.personId);
+      if (!person) throw new Error('El pase ya no está confirmado.');
+      if (seats.some((item) => item.id !== seat.id && item.personId === person.id)) {
+        throw new Error('Esta persona ya tiene una silla asignada.');
+      }
+
+      const personName = person.requiresName ? change.personName?.trim() : person.name;
+      if (!personName || [...personName].length < 2 || [...personName].length > 120) throw new Error('Escribe el nombre de la persona que usará este pase.');
+      seat.personId = person.id;
+      seat.personName = personName;
+    } else {
+      seat.personId = null;
+      seat.personName = null;
+    }
+  }
+
+  localStorage.setItem(storageKey, JSON.stringify(plan));
+  return plan;
+}

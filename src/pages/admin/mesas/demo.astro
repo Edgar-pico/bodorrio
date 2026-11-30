@@ -1,0 +1,12 @@
+---
+import SeatingPlanner from '../../../components/SeatingPlanner.svelte';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+
+export const prerender = false;
+
+if (!import.meta.env.DEV) return new Response(null, { status: 404 });
+---
+
+<AdminLayout title="Prueba del plano de mesas | Boda Edgar & Brenda">
+  <SeatingPlanner demo client:load />
+</AdminLayout>

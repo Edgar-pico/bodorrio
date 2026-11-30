@@ -160,19 +160,6 @@
     pointer-events: none;
   }
 
-  .splash-rings {
-    width: clamp(76px, 9vw, 112px);
-    margin-bottom: clamp(.75rem, 2.2vh, 1.4rem);
-    filter: drop-shadow(0 3px 12px rgba(0, 0, 0, .45));
-    animation: ring-glow 2.4s ease-in-out infinite;
-  }
-
-  .splash-rings svg {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-
   .splash-content h2 {
     margin: 0;
     max-width: 100%;
@@ -218,11 +205,6 @@
     width: 100%;
   }
 
-  @keyframes ring-glow {
-    0%, 100% { opacity: .78; transform: scale(.98); }
-    50% { opacity: 1; transform: scale(1.03); }
-  }
-
   @keyframes arrow-bounce {
     0%, 100% { transform: translateY(0); }
     50% { transform: translateY(8px); }
@@ -250,7 +232,6 @@
       transition-duration: .01ms;
     }
 
-    .splash-rings,
     .splash-arrow {
       animation: none;
     }
