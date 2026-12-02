@@ -1,3 +1,5 @@
+import type { TablePosition } from './salon-layout';
+
 export type TableShape = 'round' | 'square';
 export type Seat = {
   id: string;
@@ -9,6 +11,7 @@ export type SeatingTable = {
   id: string;
   number: number;
   shape: TableShape;
+  position?: TablePosition | null;
   seats: Seat[];
 };
 export type SeatingPerson = {
@@ -21,6 +24,7 @@ export type SeatingPerson = {
 };
 export type SeatingPlan = { tables: SeatingTable[]; people: SeatingPerson[] };
 export type SeatingChange =
+  | { action: 'move'; tableId: string; position: TablePosition; previousPosition: TablePosition | null }
   | { action: 'assign'; seatId: string; personId: string; personName?: string; previousPersonId: string | null }
   | { action: 'release'; seatId: string; previousPersonId: string }
   | { action: 'shape'; tableId: string; shape: TableShape };

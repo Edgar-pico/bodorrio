@@ -1,6 +1,8 @@
 
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import SalonFloor from './SalonFloor.svelte';
+  import type { TablePosition } from '../lib/salon-layout';
   import type { Seat, SeatingChange, SeatingPerson, SeatingPlan, SeatingTable, TableShape } from '../lib/seating';
   import { changeDemoSeatingPlan, getDemoSeatingPlan } from '../lib/seating-demo';
 
@@ -10,6 +12,7 @@
   let saving = $state(false);
   let error = $state('');
   let success = $state('');
+  let moveNotice = $state(false);
   let tableId = $state('');
   let seatId = $state('');
   let choosingReplacement = $state(false);
@@ -18,11 +21,6 @@
   let personName = $state('');
   let editorHeading = $state<HTMLHeadingElement>();
   let lastControl: HTMLButtonElement | undefined;
-
-  const squareSeats = [
-    [27, 14], [50, 14], [73, 14], [86, 39], [86, 61],
-    [73, 86], [50, 86], [27, 86], [14, 61], [14, 39]
-  ];
 
   const peopleById = $derived(new Map<string, SeatingPerson>(
     plan?.people.map((person) => [person.id, person])
@@ -59,14 +57,6 @@
 
   function invitationLabel(person: SeatingPerson) {
     return person.invitationCode + (person.invitationName === person.name ? '' : ' · ' + person.invitationName);
-  }
-
-  function seatPosition(shape: TableShape, index: number, total: number) {
-    if (shape === 'square' && total === squareSeats.length) {
-      return squareSeats[index];
-    }
-    const angle = (index / total) * Math.PI * 2 - Math.PI / 2;
-    return [50 + 36 * Math.cos(angle), 50 + 36 * Math.sin(angle)];
   }
 
   async function requestPlan(change?: SeatingChange): Promise<SeatingPlan> {
@@ -151,11 +141,12 @@
   async function saveChange(change: SeatingChange, message: string) {
     if (saving || loading) return;
     saving = true;
+    moveNotice = change.action === 'move';
     error = '';
     success = '';
     try {
       plan = await requestPlan(change);
-      if (change.action !== 'shape') resetPicker();
+      if (change.action === 'assign' || change.action === 'release') resetPicker();
       success = message;
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 409) {
@@ -170,7 +161,7 @@
     } finally {
       saving = false;
     }
-    if (success && change.action !== 'shape') {
+    if (success && (change.action === 'assign' || change.action === 'release')) {
       await tick();
       editorHeading?.focus({ preventScroll: true });
     }
@@ -208,6 +199,11 @@
       'Mesa ' + table.number + ' actualizada a ' + (shape === 'round' ? 'redonda.' : 'cuadrada.'));
   }
 
+  async function moveTable(table: SeatingTable, position: TablePosition, previousPosition: TablePosition | null) {
+    await saveChange({ action: 'move', tableId: table.id, position, previousPosition },
+      'Posición guardada · Mesa ' + table.number);
+  }
+
   function selectPerson() {
     personName = '';
   }
@@ -224,7 +220,7 @@
   <section class="intro" aria-labelledby="seating-title">
     <div>
       <h1 id="seating-title">Plano de mesas</h1>
-      <p>Selecciona una silla para asignarla a un invitado confirmado a la recepción.</p>
+      <p>Acomoda las mesas y asigna los lugares de tus invitados confirmados.</p>
       {#if demo}<p class="demo-note">Invitados ficticios. Los cambios se guardan en este navegador.</p>{/if}
     </div>
     {#if plan}
@@ -238,15 +234,25 @@
   </section>
 
   {#if plan}
-    {#if !selectedTable && error}
+    {#if !selectedTable && error && !moveNotice}
       <p class="notice error" role="alert">{error}</p>
     {/if}
     <div class="workspace">
       <section class="floor" aria-labelledby="floor-heading">
         <div class="floor-header">
           <div>
-            <h2 id="floor-heading">Mesas de recepción</h2>
-            <p>{plan.tables.length} mesas</p>
+            <h2 id="floor-heading">Salón María</h2>
+            <select class="table-picker" aria-label="Elegir una mesa del croquis" value={tableId}
+              onchange={(event) => {
+                const table = plan?.tables.find(item => item.id === event.currentTarget.value);
+                const control = document.getElementById('map-table-' + table?.id);
+                if (table && control instanceof HTMLButtonElement) void selectTable(table, undefined, control);
+              }} disabled={loading || saving}>
+              <option value="">{plan.tables.length} mesas · Elegir mesa</option>
+              {#each plan.tables as table (table.id)}
+                <option value={table.id}>Mesa {table.number}</option>
+              {/each}
+            </select>
           </div>
           <button class="quiet-button refresh" type="button" onclick={loadPlan} disabled={loading || saving}>
             {loading ? 'Actualizando…' : 'Actualizar'}
@@ -257,52 +263,13 @@
           <li><span class="chair-figure occupied" aria-hidden="true"></span> Ocupada</li>
           <li><span class="chair-figure marked" aria-hidden="true"></span> Seleccionada</li>
         </ul>
-        <div class="floor-grid">
-          {#each plan.tables as table (table.id)}
-            {@const tableOccupied = table.seats.filter((seat) => seat.personId).length}
-            {@const shapeName = table.shape === 'round' ? 'Redonda' : 'Cuadrada'}
-            <div class="table-card" class:active={table.id === tableId} role="group" aria-label={'Mesa ' + table.number + ', ' + shapeName.toLowerCase()}>
-              <div class="table-diagram">
-                <button
-                  class="table-top"
-                  class:round={table.shape === 'round'}
-                  type="button"
-                  aria-label={'Configurar mesa ' + table.number}
-                  aria-pressed={table.id === tableId && !seatId}
-                  disabled={saving}
-                  onclick={(event) => selectTable(table, undefined, event.currentTarget)}
-                >
-                  <span>Mesa</span>
-                  <strong>{table.number}</strong>
-                </button>
-                {#each table.seats as seat, index (seat.id)}
-                  {@const position = seatPosition(table.shape, index, table.seats.length)}
-                  {@const name = occupantName(seat)}
-                  {@const label = 'Mesa ' + table.number + ', silla ' + seat.number + ', ' + (name || 'libre')}
-                  <button
-                    class="chair"
-                    class:occupied={!!seat.personId}
-                    class:marked={seat.id === seatId}
-                    type="button"
-                    style:left={position[0] + '%'}
-                    style:top={position[1] + '%'}
-                    aria-label={label}
-                    aria-pressed={seat.id === seatId}
-                    title={label}
-                    disabled={saving}
-                    onclick={(event) => selectTable(table, seat, event.currentTarget)}
-                  >
-                    <span class="chair-figure" aria-hidden="true">{seat.number}</span>
-                  </button>
-                {/each}
-              </div>
-              <div class="table-summary">
-                <span>{shapeName}</span>
-                <span aria-label={tableOccupied + ' de ' + table.seats.length + ' sillas ocupadas'}>{tableOccupied}/{table.seats.length}</span>
-              </div>
-            </div>
-          {/each}
+        <SalonFloor tables={plan.tables} {tableId} {seatId} busy={loading || saving}
+          {occupantName} onselect={selectTable} onmove={moveTable} />
+        <div role="status">
+          {#if moveNotice && saving}<p class="map-status">Guardando posición…</p>
+          {:else if moveNotice && success}<p class="map-status">{success}</p>{/if}
         </div>
+        {#if moveNotice && error}<p class="notice error" role="alert">{error}</p>{/if}
       </section>
 
       <aside class="editor" class:empty={!selectedTable} aria-labelledby="editor-heading">
@@ -313,10 +280,23 @@
           </div>
         {/if}
         <h2 id="editor-heading" aria-describedby={selectedTable ? 'seating-current-location' : undefined} tabindex="-1" bind:this={editorHeading}>
-          {selectedSeat ? 'Asignación de silla' : selectedTable ? 'Forma de la mesa' : 'Elige una silla'}
+          {selectedSeat ? 'Asignación de silla' : selectedTable ? 'Lugares de la mesa' : 'Asignación de lugares'}
         </h2>
 
         {#if selectedTable}
+          <div class="seat-list" role="group" aria-label={'Sillas de la mesa ' + selectedTable.number}>
+            {#each selectedTable.seats as seat (seat.id)}
+              <button type="button" class:occupied={!!seat.personId} class:marked={seatId === seat.id}
+                aria-label={'Silla ' + seat.number + ', ' + (occupantName(seat) || 'libre')}
+                aria-pressed={seatId === seat.id} title={occupantName(seat) || 'Libre'}
+                disabled={loading || saving} onclick={() => {
+                  seatId = seat.id;
+                  resetPicker();
+                  error = '';
+                  success = '';
+                }}>{seat.number}</button>
+            {/each}
+          </div>
           {#if selectedSeat}
             {#if selectedSeat.personId}
               {@const occupant = peopleById.get(selectedSeat.personId)}
@@ -387,7 +367,7 @@
           {/if}
 
           <fieldset class="shape-settings" disabled={saving || loading}>
-            {#if selectedSeat}<legend>Forma de la mesa</legend>{/if}
+            <legend>Forma de la mesa</legend>
             <div>
               <button class="quiet-button" type="button" aria-pressed={selectedTable.shape === 'round'} onclick={() => setShape(selectedTable!, 'round')}>
                 <span class="shape-preview shape-round" aria-hidden="true"></span> Redonda
@@ -398,11 +378,11 @@
             </div>
           </fieldset>
         {:else}
-          <p class="muted">Haz clic en una silla numerada para ver su asignación o en el centro de una mesa para cambiar su forma.</p>
+          <p class="muted">Selecciona una mesa para ver sus diez sillas y cambiar su forma. También puedes moverla con las flechas del teclado cuando su número tenga el foco.</p>
         {/if}
 
-        {#if selectedTable && error}<p class="notice error" role="alert">{error}</p>{/if}
-        <div role="status">{#if success}<p class="notice success">{success}</p>{/if}</div>
+        {#if selectedTable && error && !moveNotice}<p class="notice error" role="alert">{error}</p>{/if}
+        <div role="status">{#if success && !moveNotice}<p class="notice success">{success}</p>{/if}</div>
       </aside>
     </div>
   {:else if loading}
@@ -431,7 +411,7 @@
     color: var(--ink);
   }
 
-  .page-header, .floor-header, .editor-top, .table-summary {
+  .page-header, .floor-header, .editor-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -521,7 +501,7 @@
   .floor { grid-area: floor; padding: clamp(.55rem, 1.5vw, 1.2rem); }
 
   .floor-header { padding: .2rem .15rem 0; }
-  .floor-header p { margin-top: .3rem; color: var(--muted); font-size: .78rem; }
+  .table-picker { margin-top: .3rem; color: var(--sage-dark); font-size: .78rem; padding: .3rem .35rem; background: #fffdf8; border: 1px solid var(--line); border-radius: .3rem; }
   .quiet-button {
     display: inline-flex;
     align-items: center;
@@ -555,59 +535,6 @@
   .legend li { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .7rem; }
   .legend .chair-figure { width: 15px; height: 13px; margin-top: -2px; }
 
-  .floor-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(151px, 1fr));
-    gap: .65rem;
-  }
-
-  .table-card {
-    min-width: 0;
-    padding: .15rem .35rem .55rem;
-    border: 1px solid #e8e2d6;
-    border-radius: .55rem;
-    background: #f8f5ee;
-  }
-
-  .table-card.active { border-color: #a58146; background: #fff7e6; }
-  .table-diagram { position: relative; width: min(100%, 162px); aspect-ratio: 1; margin-inline: auto; }
-
-  .table-top {
-    position: absolute;
-    inset: 28%;
-    display: grid;
-    place-content: center;
-    padding: 0;
-    border: 1px solid #a59473;
-    border-radius: .5rem;
-    background: #e8deca;
-    box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .43), 0 2px 2px #54452415;
-    color: #564529;
-    text-align: center;
-  }
-
-  .table-top.round { border-radius: 50%; }
-  .table-top:hover:enabled, .table-top[aria-pressed="true"] {
-    border-color: #9a7438;
-    background: #ead3a7;
-  }
-  .table-top span { font-size: .59rem; font-weight: 650; line-height: 1.2; }
-  .table-top strong { font-family: var(--serif); font-weight: 400; font-size: clamp(1.25rem, 2.4vw, 1.7rem); line-height: 1.1; }
-
-  .chair {
-    position: absolute;
-    z-index: 1;
-    display: grid;
-    width: 34px;
-    height: 34px;
-    place-items: center;
-    padding: 0;
-    border: 0;
-    border-radius: .25rem;
-    background: transparent;
-    transform: translate(-50%, -50%);
-  }
-
   .chair-figure {
     position: relative;
     display: grid;
@@ -634,24 +561,12 @@
     content: "";
   }
 
-  .chair:is(.occupied, .marked, :hover) { z-index: 2; }
   .occupied { --seat-fill: #49634e; --seat-edge: #304c37; --seat-ink: #fff; }
-  .marked, .chair:not(.occupied):hover:enabled {
-    --seat-fill: var(--selected-fill);
-    --seat-edge: var(--selected-edge);
-    --seat-ink: var(--selected-ink);
-  }
-  .chair.occupied:hover:enabled { filter: brightness(1.15); }
-  .chair.marked .chair-figure { box-shadow: 0 0 0 2px #8a642a26; }
-
-  .table-summary {
-    gap: .2rem;
-    padding: 0 .3rem;
-    color: var(--muted);
-    font-size: .7rem;
-    line-height: 1.3;
-  }
-  .table-summary span + span { color: var(--sage-dark); font-weight: 750; font-variant-numeric: tabular-nums; }
+  .marked { --seat-fill: var(--selected-fill); --seat-edge: var(--selected-edge); --seat-ink: var(--selected-ink); }
+  .map-status { margin-top: .5rem; color: #35543c; font-size: .8rem; }
+  .seat-list { display: grid; grid-template-columns: repeat(5, 1fr); gap: .35rem; margin: .85rem 0; }
+  .seat-list button { min-height: 40px; border: 1px solid var(--seat-edge); border-radius: .4rem;
+    background: var(--seat-fill); color: var(--seat-ink); font-size: .85rem; font-weight: 650; }
 
   .editor {
     position: sticky;
@@ -770,9 +685,6 @@
 
   @media (max-width: 480px) {
     .seating { padding-top: .8rem; }
-    .floor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .38rem; }
-    .table-card { padding-inline: .17rem; }
-    .table-summary { padding-inline: .23rem; }
     .floor-header h2 { font-size: 1.3rem; }
   }
 </style>

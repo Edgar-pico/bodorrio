@@ -1,3 +1,4 @@
+import { samePosition } from './salon-layout';
 import type { SeatingChange, SeatingPerson, SeatingPlan } from './seating';
 
 const storageKey = 'bodorrio.seating-demo.v1';
@@ -48,10 +49,18 @@ export function getDemoSeatingPlan(): SeatingPlan {
 export function changeDemoSeatingPlan(change: SeatingChange): SeatingPlan {
   const plan = getDemoSeatingPlan();
 
-  if (change.action === 'shape') {
+  if (change.action === 'shape' || change.action === 'move') {
     const table = plan.tables.find((item) => item.id === change.tableId);
     if (!table) throw new Error('La mesa ya no está disponible.');
-    table.shape = change.shape;
+    if (change.action === 'shape') {
+      table.shape = change.shape;
+    } else {
+      const current = table.position ?? null;
+      if (!samePosition(current, change.previousPosition) && !samePosition(current, change.position)) {
+        throw new Error('Esta mesa cambió de posición. Actualiza el plano e inténtalo de nuevo.');
+      }
+      table.position = change.position;
+    }
   } else {
     const seats = plan.tables.flatMap((table) => table.seats);
     const seat = seats.find((item) => item.id === change.seatId);

@@ -1,3 +1,4 @@
+import { validPosition, type TablePosition } from '../salon-layout';
 import type { SeatingChange, SeatingPerson, SeatingPlan, TableShape } from '../seating';
 import { getWeddingDatabase } from './supabase';
 
@@ -46,6 +47,13 @@ export function parseSeatingChange(value: unknown): SeatingChange | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const body = value as Record<string, unknown>;
 
+  if (body.action === 'move') {
+    const tableId = parseUuid(body.tableId);
+    const { position, previousPosition } = body;
+    if (!tableId || !validPosition(position) || (previousPosition !== null && !validPosition(previousPosition))) return null;
+    return { action: 'move', tableId, position, previousPosition };
+  }
+
   if (body.action === 'shape') {
     const tableId = parseUuid(body.tableId);
     if (!tableId || (body.shape !== 'round' && body.shape !== 'square')) return null;
@@ -69,7 +77,13 @@ export function parseSeatingChange(value: unknown): SeatingChange | null {
   return { action: 'assign', seatId, personId: person.id, personName, previousPersonId: previous?.id ?? null };
 }
 
-function serializeSeating(snapshot: SeatingSnapshot): SeatingPlan {
+async function serializeSeating(snapshot: SeatingSnapshot): Promise<SeatingPlan> {
+  const { data, error } = await getWeddingDatabase()
+    .from('wedding_table_positions').select('table_id,x,y');
+  // Installations awaiting the position migration can still manage their guests.
+  if (error && error.code !== 'PGRST205' && error.code !== '42P01') throw error;
+  const positions = new Map<string, TablePosition>((data ?? []).map(row => [row.table_id, { x: row.x, y: row.y }]));
+
   const people = snapshot.guests.flatMap((guest) => {
     const { id, invitationName, invitationCode, invitationMode, confirmedAdults, confirmedChildren } = guest;
     const requiresName = invitationMode !== 'individual' || confirmedAdults + confirmedChildren !== 1;
@@ -93,6 +107,7 @@ function serializeSeating(snapshot: SeatingSnapshot): SeatingPlan {
     id,
     number,
     shape,
+    position: positions.get(id) ?? null,
     seats: seats.map((seat) => {
       const person = peopleById.get(`${seat.guestId}:${seat.kind}:${seat.ordinal}`);
       return {
@@ -114,6 +129,19 @@ export async function getSeatingPlan(): Promise<SeatingPlan> {
 }
 
 export async function changeSeatingPlan(change: SeatingChange): Promise<SeatingPlan> {
+  if (change.action === 'move') {
+    const { position, previousPosition } = change;
+    const { error } = await getWeddingDatabase().rpc('admin_move_wedding_table', {
+      p_table_id: change.tableId,
+      p_x: position.x,
+      p_y: position.y,
+      p_previous_x: previousPosition?.x ?? null,
+      p_previous_y: previousPosition?.y ?? null
+    });
+    if (error) throw error;
+    return getSeatingPlan();
+  }
+
   const args = {
     p_action: change.action,
     p_target_id: change.action === 'shape' ? change.tableId : change.seatId
