@@ -1,0 +1,13 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import PlannerReception from '../../components/PlannerReception.svelte';
+import { getStaffSession } from '../../lib/server/admin-auth';
+
+export const prerender = false;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const staff = await getStaffSession(Astro.cookies);
+if (!staff) return Astro.redirect('/admin/login');
+---
+<AdminLayout title="Recepción · Wedding planner | Edgar & Brenda">
+  <PlannerReception admin={staff.role === 'admin'} client:load />
+</AdminLayout>

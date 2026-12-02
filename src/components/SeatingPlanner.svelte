@@ -1,6 +1,7 @@
 
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import ReceptionDownload from './ReceptionDownload.svelte';
   import SalonFloor from './SalonFloor.svelte';
   import type { TablePosition } from '../lib/salon-layout';
   import type { Seat, SeatingChange, SeatingPerson, SeatingPlan, SeatingTable, TableShape } from '../lib/seating';
@@ -214,7 +215,8 @@
 <main class="seating">
   <header class="page-header">
     <a class="back-link" href="/admin">Invitaciones</a>
-    {#if demo}<span class="demo-label">Prueba local</span>{/if}
+    {#if demo}<span class="demo-label">Prueba local</span>
+    {:else}<div class="report-actions"><a class="back-link" href="/planner">Wedding planner</a><ReceptionDownload /></div>{/if}
   </header>
 
   <section class="intro" aria-labelledby="seating-title">
@@ -304,6 +306,21 @@
                 <strong>{occupantName(selectedSeat)}</strong>
                 {#if occupant}<small>{invitationLabel(occupant)}</small>{/if}
               </div>
+              {#if occupant?.requiresName}
+                {#key selectedSeat.id + ':' + (selectedSeat.personName || '')}
+                  <form class="guest-picker" onsubmit={(event) => {
+                    event.preventDefault();
+                    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
+                    if (name.length < 2 || !selectedSeat?.personId) return;
+                    void saveChange({action:'assign',seatId:selectedSeat.id,personId:selectedSeat.personId,
+                      previousPersonId:selectedSeat.personId,personName:name}, 'Nombre de la silla actualizado.');
+                  }}>
+                    <label for="seat-name">Nombre del invitado en esta silla</label>
+                    <input id="seat-name" name="name" value={selectedSeat.personName ?? ''} minlength="2" maxlength="120" required disabled={saving} />
+                    <button class="quiet-button" type="submit" disabled={saving || loading}>Guardar nombre</button>
+                  </form>
+                {/key}
+              {/if}
               <div class="occupant-actions">
                 <button
                   class="quiet-button"
@@ -418,7 +435,9 @@
     gap: .65rem;
   }
 
+  .report-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.8rem; }
   .page-header {
+    flex-wrap:wrap;
     padding-bottom: 1rem;
     border-bottom: 1px solid #d4cdbd;
   }

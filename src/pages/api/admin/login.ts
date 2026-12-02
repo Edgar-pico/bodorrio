@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { getWeddingAuth, getWeddingDatabase } from '../../../lib/server/supabase';
-import { clearAdminSessionCookies, setAdminSessionCookies } from '../../../lib/server/admin-auth';
+import { getWeddingAuth } from '../../../lib/server/supabase';
+import { clearAdminSessionCookies, findStaff, setAdminSessionCookies } from '../../../lib/server/admin-auth';
 import { hasSameOrigin, json } from '../../../lib/server/http';
 
 export const prerender = false;
@@ -27,21 +27,14 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       return json({ message: 'Correo o contraseña incorrectos.' }, 401);
     }
 
-    const database = getWeddingDatabase();
-    const { data: admin, error: adminError } = await database
-      .from('wedding_admins')
-      .select('user_id, email, display_name, is_active')
-      .eq('user_id', data.user.id)
-      .eq('is_active', true)
-      .maybeSingle();
-
-    if (adminError || !admin) {
+    const staff = await findStaff(data.user);
+    if (!staff) {
       clearAdminSessionCookies(cookies);
       return json({ message: 'Esta cuenta no tiene acceso al panel.' }, 403);
     }
 
     setAdminSessionCookies(cookies, data.session);
-    return json({ admin: { email: admin.email, displayName: admin.display_name } });
+    return json({ admin: { email: staff.email, displayName: staff.displayName, role: staff.role } });
   } catch (error) {
     console.error('Administrator login failed', error);
     return json({ message: 'No pudimos iniciar sesión. Intenta nuevamente.' }, 503);

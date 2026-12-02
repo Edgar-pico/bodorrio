@@ -4,7 +4,8 @@ import { getWeddingAuth, getWeddingDatabase } from './supabase';
 const ACCESS_COOKIE = 'wedding_admin_access';
 const REFRESH_COOKIE = 'wedding_admin_refresh';
 
-type AdminSession = {
+type StaffSession = {
+  role: 'admin' | 'planner';
   userId: string;
   email: string;
   displayName: string;
@@ -33,7 +34,20 @@ export function clearAdminSessionCookies(cookies: AstroCookies) {
   cookies.delete(REFRESH_COOKIE, { path: '/' });
 }
 
-export async function getAdminSession(cookies: AstroCookies): Promise<AdminSession | null> {
+export async function findStaff(user: { id: string; email?: string }): Promise<StaffSession | null> {
+  const db = getWeddingDatabase();
+  const admin = await db.from('wedding_admins').select('email,display_name')
+    .eq('user_id', user.id).eq('is_active', true).maybeSingle();
+  if (admin.error) throw admin.error;
+  if (admin.data) return { role: 'admin', userId: user.id, email: admin.data.email, displayName: admin.data.display_name };
+
+  const planner = await db.from('wedding_planners').select('user_id')
+    .eq('user_id', user.id).eq('is_active', true).maybeSingle();
+  if (planner.error) throw planner.error;
+  return planner.data ? { role: 'planner', userId: user.id, email: user.email ?? '', displayName: 'Wedding planner' } : null;
+}
+
+export async function getStaffSession(cookies: AstroCookies): Promise<StaffSession | null> {
   try {
     const auth = getWeddingAuth();
     let accessToken = cookies.get(ACCESS_COOKIE)?.value;
@@ -54,26 +68,16 @@ export async function getAdminSession(cookies: AstroCookies): Promise<AdminSessi
       return null;
     }
 
-    const database = getWeddingDatabase();
-    const { data: admin, error } = await database
-      .from('wedding_admins')
-      .select('user_id, email, display_name, is_active')
-      .eq('user_id', user.id)
-      .eq('is_active', true)
-      .maybeSingle();
-
-    if (error || !admin) {
-      clearAdminSessionCookies(cookies);
-      return null;
-    }
-
-    return {
-      userId: admin.user_id,
-      email: admin.email,
-      displayName: admin.display_name
-    };
+    const staff = await findStaff(user);
+    if (!staff) clearAdminSessionCookies(cookies);
+    return staff;
   } catch (error) {
     console.error('Administrator session validation failed', error);
     return null;
   }
+}
+
+export async function getAdminSession(cookies: AstroCookies) {
+  const staff = await getStaffSession(cookies);
+  return staff?.role === 'admin' ? staff : null;
 }

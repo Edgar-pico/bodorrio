@@ -11,6 +11,7 @@ export default defineConfig({
   integrations: [svelte()],
 
   vite: {
+    optimizeDeps: { include: ['jspdf', 'jspdf-autotable'] },
     plugins: [tailwindcss()]
   }
 });

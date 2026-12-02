@@ -1,12 +1,13 @@
 ---
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import AdminLogin from '../../components/AdminLogin.svelte';
-import { getAdminSession } from '../../lib/server/admin-auth';
+import { getStaffSession } from '../../lib/server/admin-auth';
 
 export const prerender = false;
 
-const admin = await getAdminSession(Astro.cookies);
-if (admin) return Astro.redirect('/admin');
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const admin = await getStaffSession(Astro.cookies);
+if (admin) return Astro.redirect(admin.role === 'planner' ? '/planner' : '/admin');
 ---
 
 <AdminLayout title="Iniciar sesión | Boda Edgar & Brenda">

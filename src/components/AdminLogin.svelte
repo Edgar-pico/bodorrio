@@ -17,7 +17,7 @@
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message ?? 'No pudimos iniciar sesión.');
-      window.location.assign('/admin');
+      window.location.assign(payload.admin?.role === 'planner' ? '/planner' : '/admin');
     } catch (reason) {
       error = reason instanceof Error ? reason.message : 'No pudimos iniciar sesión.';
     } finally {
@@ -30,9 +30,9 @@
   <section class="login-card" aria-labelledby="admin-login-title">
     <a class="back-link" href="/">← Volver a la invitación</a>
     <span class="monogram" aria-hidden="true">E <i>&</i> B</span>
-    <p class="eyebrow">Administración privada</p>
-    <h1 id="admin-login-title">Panel de invitados</h1>
-    <p class="intro">Inicia sesión para asignar pases, registrar invitados y consultar confirmaciones.</p>
+    <p class="eyebrow">Acceso privado</p>
+    <h1 id="admin-login-title">Equipo de la boda</h1>
+    <p class="intro">Entra con tu cuenta de administración o de wedding planner.</p>
 
     <form onsubmit={(event) => { event.preventDefault(); login(); }}>
       <label for="admin-email">Correo electrónico</label>

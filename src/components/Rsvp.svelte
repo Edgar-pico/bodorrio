@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import GuestSeating from './GuestSeating.svelte';
 
   type Invitation = {
     token: string;
@@ -205,6 +206,9 @@
           <button class="text-button" type="button" onclick={startAgain}>Consultar otra invitación</button>
         </div>
       </div>
+      {#if invitation.status === 'confirmed' && invitation.invitationType === 'reception'}
+        {#key invitation.token}<GuestSeating token={invitation.token} />{/key}
+      {/if}
     {:else}
       <div id="invitacion-familiar" class="invitation-card" tabindex="-1">
         <span class="invitation-card__ornament" aria-hidden="true">✦</span>

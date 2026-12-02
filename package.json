@@ -18,6 +18,8 @@
     "@supabase/supabase-js": "^2.112.2",
     "@tailwindcss/vite": "^4.2.2",
     "astro": "^7.2.0",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "svelte": "^5.55.0",
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3"

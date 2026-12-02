@@ -260,7 +260,7 @@
 
 <header class="admin-header">
   <a class="brand" href="/">E <i>&</i> B</a>
-  <div><span>Hola, {displayName}</span><a class="admin-nav-link" href="/admin/mesas">Plano de mesas</a><button type="button" onclick={logout}>Cerrar sesión</button></div>
+  <div><span>Hola, {displayName}</span><a class="admin-nav-link" href="/admin/mesas">Plano de mesas</a><a class="admin-nav-link" href="/planner">Wedding planner</a><button type="button" onclick={logout}>Cerrar sesión</button></div>
 </header>
 
 <main class="dashboard-shell">
@@ -460,5 +460,5 @@
   .guest-actions .release-button { border-color: var(--gold); color: #7a612e; }
   .empty-state { padding: 4rem 1rem; color: var(--muted); text-align: center; }
   @media (max-width: 980px) { .stats-grid { grid-template-columns: repeat(3, 1fr); } .workspace-grid { grid-template-columns: 1fr; } .form-panel { position: static; } }
-  @media (max-width: 680px) { .admin-header span { display: none; } .dashboard-intro { grid-template-columns: 1fr; } .stats-grid { grid-template-columns: repeat(2, 1fr); } .panel-heading { align-items: stretch; flex-direction: column; } .search { width: 100%; } .guest-main { flex-direction: column; } .contact-row, .pass-inputs { grid-template-columns: 1fr; } }
+  @media (max-width: 680px) { .admin-header { flex-wrap:wrap; padding-block:.45rem; gap:.35rem; } .admin-header div { flex-wrap:wrap; gap:.35rem; } .admin-header span { display: none; } .dashboard-intro { grid-template-columns: 1fr; } .stats-grid { grid-template-columns: repeat(2, 1fr); } .panel-heading { align-items: stretch; flex-direction: column; } .search { width: 100%; } .guest-main { flex-direction: column; } .contact-row, .pass-inputs { grid-template-columns: 1fr; } }
 </style>
