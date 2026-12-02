@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { receptionRoomName } from '../lib/wedding-config';
   import { onMount } from 'svelte';
   import ReceptionMap from './ReceptionMap.svelte';
   import { seatPosition } from '../lib/salon-layout';
@@ -35,7 +36,7 @@
 </script>
 
 <section class="guest-seating" aria-labelledby="guest-seat-title">
-  <header><div><p class="kicker">Recepción · Salón María</p><h3 id="guest-seat-title">{numbers.length > 1 ? 'Sus mesas en el salón' : 'Tu mesa en el salón'}</h3></div>
+  <header><div><p class="kicker">Recepción · {receptionRoomName}</p><h3 id="guest-seat-title">{numbers.length > 1 ? 'Sus mesas en el salón' : 'Tu mesa en el salón'}</h3></div>
     <button class="refresh" type="button" disabled={busy} onclick={load}>{busy ? 'Consultando…' : 'Actualizar'}</button></header>
   {#if error}<p role="alert">{error}</p>
   {:else if !location}<p role="status">Consultando los lugares de tu invitación…</p>

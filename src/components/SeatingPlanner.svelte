@@ -1,5 +1,6 @@
 
 <script lang="ts">
+  import { receptionRoomName } from '../lib/wedding-config';
   import { onMount, tick } from 'svelte';
   import ReceptionDownload from './ReceptionDownload.svelte';
   import SalonFloor from './SalonFloor.svelte';
@@ -243,7 +244,7 @@
       <section class="floor" aria-labelledby="floor-heading">
         <div class="floor-header">
           <div>
-            <h2 id="floor-heading">Salón María</h2>
+            <h2 id="floor-heading">{receptionRoomName}</h2>
             <select class="table-picker" aria-label="Elegir una mesa del croquis" value={tableId}
               onchange={(event) => {
                 const table = plan?.tables.find(item => item.id === event.currentTarget.value);

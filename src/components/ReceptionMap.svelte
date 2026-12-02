@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { receptionRoomName } from '../lib/wedding-config';
   import { tick } from 'svelte';
-  import mapUrl from '../assets/salon-maria.webp?url';
+  import mapUrl from '../assets/croquis-salon.webp?url';
   import { initialPosition, salon } from '../lib/salon-layout';
   import type { FloorTable } from '../lib/reception';
   let { tables, selected = null }: { tables: FloorTable[]; selected?: number | null } = $props();
@@ -16,7 +17,7 @@
 </script>
 
 <div class="map-pane" bind:this={pane}>
-  <svg viewBox="0 0 710 440" class:zoomed role="img" aria-label={focus ? 'Ubicación de la mesa ' + focus.number + ' en el croquis del Salón María' : 'Croquis de mesas del Salón María'}>
+  <svg viewBox="0 0 710 440" class:zoomed role="img" aria-label={focus ? `Ubicación de la mesa ${focus.number} en el croquis del ${receptionRoomName}` : `Croquis de mesas del ${receptionRoomName}`}>
     <image href={mapUrl} width="710" height="440" />
     {#each tables.filter(t => t.number !== selected) as table}
       {@const p = table.position ?? initialPosition(table.number)}

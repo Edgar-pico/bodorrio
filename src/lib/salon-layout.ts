@@ -1,4 +1,4 @@
-// Coordinate space of the cropped Salón María floor plan, in PDF points.
+// Coordinate space of the cropped reception floor plan, in PDF points.
 export const salon = { width: 710, height: 440, tableSize: 40 } as const;
 export type TablePosition = { x: number; y: number };
 

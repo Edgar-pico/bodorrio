@@ -1,4 +1,4 @@
-# Croquis del Salón María para BODORRIO-WEB
+# Croquis del Salón Alejandra para BODORRIO-WEB
 
 ## Integración en el proyecto existente
 

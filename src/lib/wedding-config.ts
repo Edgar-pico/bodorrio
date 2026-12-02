@@ -3,6 +3,8 @@ export type LinkConfig = {
   url: string | null;
 };
 
+export const receptionRoomName = 'Salón Alejandra';
+
 export const weddingConfig = {
   couple: {
     names: 'Edgar & Brenda'
@@ -18,7 +20,7 @@ export const weddingConfig = {
     churchName: 'Parroquia San Felipe de Jesús',
     churchAddress: 'Canal de Labradores y Presa Peñuelitas s/n, Presa Peñuelitas, Benito Juárez, 38030 Celaya, Gto.',
     churchMapUrl: 'https://maps.app.goo.gl/qZjnLNBJrub2dkgC6',
-    receptionName: 'Salón Belvedere · Salón Alejandra',
+    receptionName: `Salón Belvedere · ${receptionRoomName}`,
     receptionAddress: 'Av. las Arboledas #400, Ejido de Santa María, 38010 Celaya, Gto.',
     receptionTimeLabel: '3:30 p. m.',
     receptionMapUrl: 'https://maps.app.goo.gl/c8KpKKNg4Ax6TiMp9',

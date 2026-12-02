@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { receptionRoomName } from '../lib/wedding-config';
   import { onMount, tick } from 'svelte';
   import ReceptionMap from './ReceptionMap.svelte';
   import ReceptionDownload from './ReceptionDownload.svelte';
@@ -49,7 +50,7 @@
   <nav><a href="/" class="monogram" aria-label="Invitación Edgar y Brenda">E <i>&</i> B</a>
     <div>{#if admin}<a href="/admin/mesas">Editar mesas</a>{/if}<button type="button" onclick={logout}>Cerrar sesión</button></div>
   </nav>
-  <header><div><p class="kicker">Wedding planner · Salón María</p><h1>Recepción de invitados</h1></div>
+  <header><div><p class="kicker">Wedding planner · {receptionRoomName}</p><h1>Recepción de invitados</h1></div>
     <div class="actions"><button type="button" disabled={busy} onclick={reload}>{busy?'Cargando…':'Actualizar'}</button><ReceptionDownload /></div>
   </header>
   {#if error}<p role="alert">{error}</p>{/if}

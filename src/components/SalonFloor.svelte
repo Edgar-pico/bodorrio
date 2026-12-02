@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { receptionRoomName } from '../lib/wedding-config';
   import { tick } from 'svelte';
-  import mapUrl from '../assets/salon-maria.webp?url';
+  import mapUrl from '../assets/croquis-salon.webp?url';
   import type { Seat, SeatingTable } from '../lib/seating';
   import { boundPosition, initialPosition, salon, samePosition, seatPosition, type TablePosition } from '../lib/salon-layout';
 
@@ -130,7 +131,7 @@
 </div>
 <div class="viewport" bind:this={viewport}>
   <div class="map" bind:this={surface} style:width={zoomLevels[zoomIndex] + '%'}>
-    <img src={mapUrl} width="2130" height="1320" draggable="false" alt="Croquis del Salón María, con escenario al fondo, jardines a ambos lados y entrada principal al pie del plano." />
+    <img src={mapUrl} width="2130" height="1320" draggable="false" alt="Croquis del {receptionRoomName}, con escenario al fondo, jardines a ambos lados y entrada principal al pie del plano." />
     {#each tables as table (table.id)}
       {@const held = drag?.tableId === table.id}
       {@const pos = held && drag ? drag.current : pending?.id === table.id ? pending.position : table.position ?? initialPosition(table.number)}
