@@ -59,6 +59,7 @@ export function serializeGuest(guest: any) {
     note: guest.guest_note,
     isActive: guest.is_active,
     confirmedAt: guest.confirmed_at,
+    updatedAt: guest.updated_at,
     createdAt: guest.created_at
   };
 }
@@ -81,5 +82,6 @@ export const adminGuestSelect = [
   'is_active',
   'confirmed_at',
   'created_at',
+  'updated_at',
   'contacts:wedding_invitation_contacts(id, contact_name, phone_e164, is_primary, display_order)'
 ].join(', ');

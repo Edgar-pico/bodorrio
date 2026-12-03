@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   type InvitationType = 'reception' | 'ceremony_only';
   type InvitationMode = 'individual' | 'group';
   type Status = 'pending' | 'confirmed' | 'declined';
@@ -21,6 +22,7 @@
     note: string | null;
     isActive: boolean;
     confirmedAt: string | null;
+    updatedAt: string;
     createdAt: string;
   };
   type Stats = {
@@ -55,6 +57,23 @@
   let allowedChildren = $state(0);
   let isActive = $state(true);
 
+  let original = $state<Guest | null>(null);
+  let responseStatus = $state<Status>('pending');
+  let confirmedAdults = $state(0);
+  let confirmedChildren = $state(0);
+  let showRelease = $state(false);
+  let removeAdults = $state(0);
+  let removeChildren = $state(0);
+
+  const reception = $derived(invitationType === 'reception');
+  const draftAllowed = $derived(reception ? (allowedAdults || 0) + (allowedChildren || 0) : 0);
+  const draftAdults = $derived(reception && responseStatus === 'confirmed' ? confirmedAdults || 0 : 0);
+  const draftChildren = $derived(reception && responseStatus === 'confirmed' ? confirmedChildren || 0 : 0);
+  const returned = $derived((original?.isActive && original.invitationType === 'reception' ? original.allowedPasses : 0) - (isActive ? draftAllowed : 0));
+  const releaseValid = $derived(Number.isInteger(removeAdults) && Number.isInteger(removeChildren)
+    && removeAdults >= 0 && removeChildren >= 0 && removeAdults <= allowedAdults && removeChildren <= allowedChildren
+    && removeAdults + removeChildren > 0);
+
   const filteredGuests = $derived(guests.filter((guest) => {
     const needle = query.trim().toLocaleLowerCase('es-MX');
     return !needle
@@ -69,6 +88,10 @@
     if (response.status === 401) {
       window.location.assign('/admin/login');
       throw new Error('La sesión venció.');
+    }
+    if (payload.code === 'INVITATION_CHANGED') {
+      resetForm();
+      await loadDashboard();
     }
     if (!response.ok) throw new Error(payload.message ?? 'Ocurrió un error inesperado.');
     return payload;
@@ -91,6 +114,11 @@
 
   function resetForm() {
     editingId = null;
+    original = null;
+    responseStatus = 'pending';
+    confirmedAdults = confirmedChildren = 0;
+    showRelease = false;
+    removeAdults = removeChildren = 0;
     fullName = '';
     contacts = [{ contactName: '', phone: '' }];
     invitationMode = 'individual';
@@ -113,7 +141,14 @@
     if (contacts.length > 1) contacts.splice(index, 1);
   }
 
-  function editGuest(guest: Guest) {
+  async function editGuest(guest: Guest, release = false) {
+    if (saving) return;
+    original = guest;
+    responseStatus = guest.status;
+    confirmedAdults = guest.confirmedAdults;
+    confirmedChildren = guest.confirmedChildren;
+    showRelease = release;
+    removeAdults = removeChildren = 0;
     editingId = guest.id;
     fullName = guest.fullName;
     contacts = guest.contacts.map((contact) => ({ contactName: contact.contactName, phone: contact.phone.replace(/^\+52/, '') }));
@@ -124,11 +159,36 @@
     isActive = guest.isActive;
     success = '';
     error = '';
-    document.querySelector('#guest-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    await tick();
+    const target = document.querySelector<HTMLElement>(release ? '#release-title' : '#guest-form');
+    if (release) target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function applyRelease(adults: number, children: number) {
+    allowedAdults -= adults;
+    allowedChildren -= children;
+    confirmedAdults = Math.min(confirmedAdults, allowedAdults);
+    confirmedChildren = Math.min(confirmedChildren, allowedChildren);
+    if (allowedAdults + allowedChildren === 0) responseStatus = 'declined';
+    else if (responseStatus === 'confirmed' && confirmedAdults + confirmedChildren === 0) responseStatus = 'pending';
+    removeAdults = removeChildren = 0;
   }
 
   async function saveGuest() {
     if (saving) return;
+    if (original && reception) {
+      if (showRelease && (removeAdults || removeChildren)) {
+        error = 'Pulsa «Aplicar cantidad» o deja las cantidades a liberar en cero antes de guardar.';
+        return;
+      }
+      if ((!draftAllowed && responseStatus !== 'declined') ||
+        (responseStatus === 'confirmed' && (draftAdults + draftChildren === 0 ||
+          draftAdults > allowedAdults || draftChildren > allowedChildren))) {
+        error = 'Revisa los confirmados de cada tipo. Para cancelar todos los pases, pulsa «Liberar todos».';
+        return;
+      }
+    }
     saving = true;
     error = '';
     success = '';
@@ -140,40 +200,24 @@
         invitationType,
         allowedAdults: invitationType === 'reception' ? Number(allowedAdults) : 0,
         allowedChildren: invitationType === 'reception' ? Number(allowedChildren) : 0,
-        isActive
+        isActive,
+        ...(original ? {
+          action: 'adjust', expectedUpdatedAt: original.updatedAt, status: responseStatus,
+          confirmedAdults: draftAdults, confirmedChildren: draftChildren
+        } : {})
       };
       await api(editingId ? `/api/admin/guests/${editingId}` : '/api/admin/guests', {
         method: editingId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      success = editingId ? 'Invitación actualizada.' : 'Invitación creada. Ya puedes compartirla por WhatsApp.';
+      success = editingId ? 'Invitación actualizada.' + (returned > 0 ? ` Cupo liberado: ${returned}.` : '') : 'Invitación creada. Ya puedes compartirla por WhatsApp.';
       resetForm();
       await loadDashboard();
     } catch (reason) {
       error = reason instanceof Error ? reason.message : 'No pudimos guardar la invitación.';
     } finally {
       saving = false;
-    }
-  }
-
-  async function releasePasses(guest: Guest) {
-    const adults = guest.allowedAdults - guest.confirmedAdults;
-    const children = guest.allowedChildren - guest.confirmedChildren;
-    const amount = adults + children;
-    if (amount <= 0 || !window.confirm(`¿Liberar ${amount} pases de ${guest.fullName}? Se liberarán ${adults} de adulto y ${children} de niño.`)) return;
-    error = '';
-    success = '';
-    try {
-      await api(`/api/admin/guests/${guest.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'release' })
-      });
-      success = `${amount} ${amount === 1 ? 'pase liberado' : 'pases liberados'} y disponibles para otra invitación.`;
-      await loadDashboard();
-    } catch (reason) {
-      error = reason instanceof Error ? reason.message : 'No pudimos liberar los pases.';
     }
   }
 
@@ -319,17 +363,59 @@
 
         {#if invitationType === 'reception'}
           <div class="pass-inputs">
-            <label for="adult-passes">Pases de adultos<input id="adult-passes" type="number" min="0" max="20" bind:value={allowedAdults} required /></label>
-            <label for="child-passes">Pases de niños<input id="child-passes" type="number" min="0" max="20" bind:value={allowedChildren} required /></label>
+            <label for="adult-passes">Pases de adultos otorgados<input id="adult-passes" type="number" min="0" max="20" bind:value={allowedAdults} required /></label>
+            <label for="child-passes">Pases de niños otorgados<input id="child-passes" type="number" min="0" max="20" bind:value={allowedChildren} required /></label>
           </div>
           <small class="field-help">Total de esta invitación: {Number(allowedAdults) + Number(allowedChildren)}. Hay {stats.available} pases disponibles.</small>
         {:else}
           <p class="mass-note">Esta invitación no consume lugares del salón. Los destinatarios solo confirmarán asistencia a misa.</p>
         {/if}
 
+        {#if original}
+          <label for="response-status">Respuesta de la invitación</label>
+          <select id="response-status" bind:value={responseStatus}>
+            <option value="pending">Pendiente</option><option value="confirmed">Confirmada</option><option value="declined">No asistirá</option>
+          </select>
+          {#if reception && responseStatus === 'confirmed'}
+            <div class="pass-inputs">
+              <label>Adultos confirmados<input type="number" min="0" max={allowedAdults} bind:value={confirmedAdults} required /></label>
+              <label>Niños confirmados<input type="number" min="0" max={allowedChildren} bind:value={confirmedChildren} required /></label>
+            </div>
+          {/if}
+          {#if reception}
+            {#if !showRelease}
+              <button class="adjust-link" type="button" onclick={() => showRelease = true}>Liberar pases</button>
+            {:else}
+              <div class="release-panel">
+                <h3 id="release-title" tabindex="-1">Liberar pases</h3>
+                <small>Primero se descuentan los pases sin usar de cada tipo. Si hacen falta más, se reducen los confirmados.</small>
+                <div class="pass-inputs">
+                  <label>Adultos a liberar<input type="number" min="0" max={allowedAdults} bind:value={removeAdults} /></label>
+                  <label>Niños a liberar<input type="number" min="0" max={allowedChildren} bind:value={removeChildren} /></label>
+                </div>
+                <div class="release-actions">
+                  <button type="button" disabled={!releaseValid} onclick={() => applyRelease(removeAdults,removeChildren)}>Aplicar cantidad</button>
+                  <button type="button" disabled={!draftAllowed} onclick={() => applyRelease(allowedAdults,allowedChildren)}>Liberar todos</button>
+                </div>
+              </div>
+            {/if}
+          {/if}
+        {/if}
+
         {#if editingId}<label class="active-check"><input type="checkbox" bind:checked={isActive} /> Invitación activa</label>{/if}
 
-        <div class="form-actions"><button class="primary-button" type="submit" disabled={saving}>{saving ? 'Guardando…' : editingId ? 'Guardar cambios' : 'Crear invitación'}</button>{#if editingId}<button class="secondary-button" type="button" onclick={resetForm}>Cancelar</button>{/if}</div>
+        {#if original}
+          <div class="adjust-summary" aria-live="polite">
+            <strong>Al guardar</strong>
+            <span>{draftAllowed} otorgados · {draftAdults + draftChildren} confirmados · {responseStatus === 'pending' ? 'Pendiente' : responseStatus === 'declined' ? 'No asistirá' : 'Confirmada'}</span>
+            {#if returned > 0}<span>Se liberarán {returned} {returned === 1 ? 'lugar' : 'lugares'} del cupo del salón.</span>
+            {:else if returned < 0}<span>Se reservarán {-returned} lugares del cupo del salón.</span>{/if}
+            {#if original.status === 'confirmed' && original.confirmedPasses > 0 && (!isActive || draftAdults < original.confirmedAdults || draftChildren < original.confirmedChildren)}
+              <small>Se liberarán las sillas de los pases retirados. Por cada tipo se retiran primero los números de pase más altos.</small>
+            {/if}
+          </div>
+        {/if}
+        <div class="form-actions"><button class="primary-button" type="submit" disabled={saving}>{saving ? 'Guardando…' : editingId ? 'Guardar cambios' : 'Crear invitación'}</button>{#if editingId}<button class="secondary-button" type="button" onclick={resetForm} disabled={saving}>Cancelar</button>{/if}</div>
       </form>
     </article>
 
@@ -361,8 +447,8 @@
                 {/each}
                 <button type="button" onclick={() => copyInvitation(guest)}>Copiar enlace</button>
                 <button type="button" onclick={() => editGuest(guest)}>Editar</button>
-                {#if guest.isActive && guest.invitationType === 'reception' && guest.status !== 'pending' && guest.allowedPasses > guest.confirmedPasses}
-                  <button class="release-button" type="button" onclick={() => releasePasses(guest)}>Liberar {guest.allowedPasses - guest.confirmedPasses}</button>
+                {#if guest.invitationType === 'reception' && guest.allowedPasses > 0}
+                  <button class="release-button" type="button" onclick={() => editGuest(guest, true)}>Liberar pases</button>
                 {/if}
               </div>
             </article>
@@ -428,6 +514,15 @@
   .pass-inputs input { margin-top: .4rem; letter-spacing: normal; }
   .field-help { display: block; margin-top: .5rem; color: var(--muted); line-height: 1.45; }
   .mass-note { padding: .85rem; background: #f0f4ed; color: var(--sage-dark); font-size: .8rem; line-height: 1.55; }
+  #response-status { width:100%; min-height:44px; padding:.5rem; background:white; color:var(--ink); border:1px solid rgba(70,80,68,.22); font:inherit; }
+  .release-panel,.adjust-summary { margin-top:1rem; padding:.8rem; background:#f0f4ed; }
+  .release-panel h3 { margin:0 0 .25rem; }
+  .release-panel small,.adjust-summary small { display:block; line-height:1.45; }
+  .release-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.7rem; }
+  .release-actions button,.adjust-link { padding:.5rem .7rem; font:inherit; font-size:.8rem; border:1px solid #82917c; background:white; color:#354337; cursor:pointer; }
+  .release-actions button:disabled { opacity:.5; }
+  .adjust-link { margin-top:.8rem; }
+  .adjust-summary { display:grid; gap:.3rem; font-size:.85rem; }
   .active-check { display: flex !important; align-items: center; gap: .5rem; text-transform: none !important; letter-spacing: 0 !important; }
   .form-actions { display: flex; gap: .55rem; margin-top: 1.3rem; }
   .form-actions button { min-height: 45px; padding: .7rem 1rem; }
