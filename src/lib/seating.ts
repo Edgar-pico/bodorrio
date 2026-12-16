@@ -1,3 +1,4 @@
+import type { ServiceArea } from './service-areas';
 import type { TablePosition } from './salon-layout';
 
 export type TableShape = 'round' | 'square';
@@ -22,8 +23,9 @@ export type SeatingPerson = {
   kind: 'adult' | 'child';
   requiresName: boolean;
 };
-export type SeatingPlan = { tables: SeatingTable[]; people: SeatingPerson[] };
+export type SeatingPlan = { tables: SeatingTable[]; people: SeatingPerson[]; areas: ServiceArea[] };
 export type SeatingChange =
+  | { action: 'move-area'; areaId: string; position: TablePosition; previousPosition: TablePosition | null }
   | { action: 'move'; tableId: string; position: TablePosition; previousPosition: TablePosition | null }
   | { action: 'assign'; seatId: string; personId: string; personName?: string; previousPersonId: string | null }
   | { action: 'release'; seatId: string; previousPersonId: string }

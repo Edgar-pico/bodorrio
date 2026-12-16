@@ -56,7 +56,7 @@
         </div>
         <div><h4>Mesa {table.number}</h4><ol>{#each places as seat}<li><strong>Silla {seat.chair}</strong> · {seat.name || (passKind(seat) + ' ' + seat.ordinal)}</li>{/each}</ol></div>
       </div>
-      <ReceptionMap tables={location.tables} selected={table.number} />
+      <ReceptionMap tables={location.tables} areas={location.areas} selected={table.number} />
     {/if}
     {#if pending > 0}<p class="pending">{pending === 1 ? 'Queda un pase por asignar.' : 'Quedan ' + pending + ' pases por asignar.'}</p>{/if}
   {/if}

@@ -4,7 +4,8 @@
   import { onMount, tick } from 'svelte';
   import ReceptionDownload from './ReceptionDownload.svelte';
   import SalonFloor from './SalonFloor.svelte';
-  import type { TablePosition } from '../lib/salon-layout';
+  import { samePosition, type TablePosition } from '../lib/salon-layout';
+  import { boundServicePosition, headTableColors, type ServiceArea } from '../lib/service-areas';
   import type { Seat, SeatingChange, SeatingPerson, SeatingPlan, SeatingTable, TableShape } from '../lib/seating';
   import { changeDemoSeatingPlan, getDemoSeatingPlan } from '../lib/seating-demo';
 
@@ -16,6 +17,7 @@
   let success = $state('');
   let moveNotice = $state(false);
   let tableId = $state('');
+  let areaId = $state('');
   let seatId = $state('');
   let choosingReplacement = $state(false);
   let query = $state('');
@@ -35,6 +37,7 @@
   const filteredPeople = $derived(availablePeople.filter((person) => (
     searchText(person.name + ' ' + person.invitationName + ' ' + person.invitationCode).includes(searchNeedle)
   )));
+  const selectedArea = $derived(plan?.areas.find(area => area.id === areaId));
   const selectedTable = $derived(plan?.tables.find((table) => table.id === tableId));
   const selectedSeat = $derived(selectedTable?.seats.find((seat) => seat.id === seatId));
   const draftPerson = $derived(filteredPeople.find((person) => person.id === draftPersonId));
@@ -114,6 +117,7 @@
   }
 
   async function selectTable(table: SeatingTable, seat: Seat | undefined, control: HTMLButtonElement) {
+    areaId = '';
     tableId = table.id;
     seatId = seat?.id ?? '';
     lastControl = control;
@@ -129,7 +133,20 @@
     }
   }
 
+  function selectArea(area: ServiceArea, control: HTMLButtonElement) {
+    areaId = area.id;
+    tableId = '';
+    seatId = '';
+    error = '';
+    success = '';
+    resetPicker();
+    lastControl = control;
+    control.focus({ preventScroll: true });
+    control.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }
+
   async function returnToFloor() {
+    areaId = '';
     tableId = '';
     seatId = '';
     error = '';
@@ -143,7 +160,7 @@
   async function saveChange(change: SeatingChange, message: string) {
     if (saving || loading) return;
     saving = true;
-    moveNotice = change.action === 'move';
+    moveNotice = change.action === 'move' || change.action === 'move-area';
     error = '';
     success = '';
     try {
@@ -201,9 +218,20 @@
       'Mesa ' + table.number + ' actualizada a ' + (shape === 'round' ? 'redonda.' : 'cuadrada.'));
   }
 
-  async function moveTable(table: SeatingTable, position: TablePosition, previousPosition: TablePosition | null) {
-    await saveChange({ action: 'move', tableId: table.id, position, previousPosition },
-      'Posición guardada · Mesa ' + table.number);
+  async function moveItem(item: SeatingTable | ServiceArea, position: TablePosition, previousPosition: TablePosition | null) {
+    if ('home' in item) {
+      await saveChange({ action: 'move-area', areaId: item.id, position, previousPosition },
+        'Posición guardada · ' + item.name);
+    } else {
+      await saveChange({ action: 'move', tableId: item.id, position, previousPosition },
+        'Posición guardada · Mesa ' + item.number);
+    }
+  }
+
+  function shiftArea(area: ServiceArea, dx: number, dy: number) {
+    const origin = area.position ?? area.home;
+    const position = boundServicePosition(origin.x + dx, origin.y + dy);
+    if (!samePosition(position, origin)) void moveItem(area, position, area.position);
   }
 
   function selectPerson() {
@@ -223,7 +251,7 @@
   <section class="intro" aria-labelledby="seating-title">
     <div>
       <h1 id="seating-title">Plano de mesas</h1>
-      <p>Acomoda las mesas y asigna los lugares de tus invitados confirmados.</p>
+      <p>Acomoda las mesas y las zonas de servicio. Asigna los lugares de tus invitados confirmados.</p>
       {#if demo}<p class="demo-note">Invitados ficticios. Los cambios se guardan en este navegador.</p>{/if}
     </div>
     {#if plan}
@@ -245,29 +273,46 @@
         <div class="floor-header">
           <div>
             <h2 id="floor-heading">{receptionRoomName}</h2>
-            <select class="table-picker" aria-label="Elegir una mesa del croquis" value={tableId}
+            <select class="table-picker" aria-label="Elegir mesa o zona de servicio" value={tableId || areaId}
               onchange={(event) => {
-                const table = plan?.tables.find(item => item.id === event.currentTarget.value);
-                const control = document.getElementById('map-table-' + table?.id);
-                if (table && control instanceof HTMLButtonElement) void selectTable(table, undefined, control);
+                const id = event.currentTarget.value;
+                if (!id) { void returnToFloor(); return; }
+                const area = plan?.areas.find(item => item.id === id);
+                const control = document.getElementById((area ? 'map-area-' : 'map-table-') + id);
+                if (!(control instanceof HTMLButtonElement)) return;
+                if (area) { selectArea(area, control); return; }
+                const table = plan?.tables.find(item => item.id === id);
+                if (table) void selectTable(table, undefined, control);
               }} disabled={loading || saving}>
-              <option value="">{plan.tables.length} mesas · Elegir mesa</option>
-              {#each plan.tables as table (table.id)}
-                <option value={table.id}>Mesa {table.number}</option>
+              <option value="">{plan.tables.length} mesas · {plan.areas.length} zonas</option>
+              {#each plan.areas.filter(a => a.isHeadTable) as area (area.id)}
+                <option value={area.id}>{area.name}</option>
               {/each}
+              <optgroup label="Mesas de invitados">
+                {#each plan.tables as table (table.id)}
+                  <option value={table.id}>Mesa {table.number}</option>
+                {/each}
+              </optgroup>
+              <optgroup label="Zonas de servicio">
+                {#each plan.areas.filter(a => !a.isHeadTable) as area (area.id)}
+                  <option value={area.id}>{area.name}</option>
+                {/each}
+              </optgroup>
             </select>
           </div>
           <button class="quiet-button refresh" type="button" onclick={loadPlan} disabled={loading || saving}>
             {loading ? 'Actualizando…' : 'Actualizar'}
           </button>
         </div>
-        <ul class="legend" aria-label="Estados de las sillas">
+        <ul class="legend" aria-label="Sillas y zonas del croquis">
           <li><span class="chair-figure" aria-hidden="true"></span> Libre</li>
           <li><span class="chair-figure occupied" aria-hidden="true"></span> Ocupada</li>
           <li><span class="chair-figure marked" aria-hidden="true"></span> Seleccionada</li>
+          <li><span class="service-key" aria-hidden="true"></span> Zona de servicio</li>
+          <li><span class="service-key" style:background={headTableColors.fill} aria-hidden="true"></span> Mesa principal</li>
         </ul>
-        <SalonFloor tables={plan.tables} {tableId} {seatId} busy={loading || saving}
-          {occupantName} onselect={selectTable} onmove={moveTable} />
+        <SalonFloor tables={plan.tables} areas={plan.areas} {areaId} {tableId} {seatId} busy={loading || saving}
+          {occupantName} onselect={selectTable} onarea={selectArea} onmove={moveItem} />
         <div role="status">
           {#if moveNotice && saving}<p class="map-status">Guardando posición…</p>
           {:else if moveNotice && success}<p class="map-status">{success}</p>{/if}
@@ -275,18 +320,29 @@
         {#if moveNotice && error}<p class="notice error" role="alert">{error}</p>{/if}
       </section>
 
-      <aside class="editor" class:empty={!selectedTable} aria-labelledby="editor-heading">
-        {#if selectedTable}
+      <aside class="editor" class:empty={!selectedTable && !selectedArea} aria-labelledby="editor-heading">
+        {#if selectedTable || selectedArea}
           <div class="editor-top">
-            <p id="seating-current-location">Mesa {selectedTable.number}{selectedSeat ? ' · Silla ' + selectedSeat.number : ''}</p>
+            <p id="seating-current-location">{#if selectedTable}Mesa {selectedTable.number}{selectedSeat ? ' · Silla ' + selectedSeat.number : ''}{:else if selectedArea?.isHeadTable}Mesa de honor{:else}Zona de servicio{/if}</p>
             <button class="quiet-button return-button" type="button" onclick={returnToFloor} disabled={saving}>Volver al plano</button>
           </div>
         {/if}
-        <h2 id="editor-heading" aria-describedby={selectedTable ? 'seating-current-location' : undefined} tabindex="-1" bind:this={editorHeading}>
-          {selectedSeat ? 'Asignación de silla' : selectedTable ? 'Lugares de la mesa' : 'Asignación de lugares'}
+        <h2 id="editor-heading" aria-describedby={selectedTable || selectedArea ? 'seating-current-location' : undefined} tabindex="-1" bind:this={editorHeading}>
+          {selectedArea ? selectedArea.name : selectedSeat ? 'Asignación de silla' : selectedTable ? 'Lugares de la mesa' : 'Asignación de lugares'}
         </h2>
 
-        {#if selectedTable}
+        {#if selectedArea}
+          {@const area = selectedArea}
+          <p class="muted">Arrastra el rectángulo o usa las flechas para ajustar su posición. Este rectángulo no ocupa sillas de invitados.</p>
+          <div class="area-controls" role="group" aria-label={'Mover ' + area.name}>
+            <button class="quiet-button" type="button" aria-label="Mover a la izquierda" disabled={loading || saving} onclick={() => shiftArea(area, -5, 0)}>←</button>
+            <button class="quiet-button" type="button" aria-label="Mover hacia arriba" disabled={loading || saving} onclick={() => shiftArea(area, 0, -5)}>↑</button>
+            <button class="quiet-button" type="button" aria-label="Mover hacia abajo" disabled={loading || saving} onclick={() => shiftArea(area, 0, 5)}>↓</button>
+            <button class="quiet-button" type="button" aria-label="Mover a la derecha" disabled={loading || saving} onclick={() => shiftArea(area, 5, 0)}>→</button>
+          </div>
+          <button class="quiet-button" type="button" disabled={loading || saving || samePosition(area.position ?? area.home, area.home)}
+            onclick={() => moveItem(area, area.home, area.position)}>Restablecer posición inicial</button>
+        {:else if selectedTable}
           <div class="seat-list" role="group" aria-label={'Sillas de la mesa ' + selectedTable.number}>
             {#each selectedTable.seats as seat (seat.id)}
               <button type="button" class:occupied={!!seat.personId} class:marked={seatId === seat.id}
@@ -396,7 +452,7 @@
             </div>
           </fieldset>
         {:else}
-          <p class="muted">Selecciona una mesa para ver sus diez sillas y cambiar su forma. También puedes moverla con las flechas del teclado cuando su número tenga el foco.</p>
+          <p class="muted">Selecciona una mesa para asignar sillas o cambiar su forma. Selecciona un rectángulo para mover la mesa principal o una zona de servicio.</p>
         {/if}
 
         {#if selectedTable && error && !moveNotice}<p class="notice error" role="alert">{error}</p>{/if}
@@ -520,8 +576,12 @@
 
   .floor { grid-area: floor; padding: clamp(.55rem, 1.5vw, 1.2rem); }
 
-  .floor-header { padding: .2rem .15rem 0; }
-  .table-picker { margin-top: .3rem; color: var(--sage-dark); font-size: .78rem; padding: .3rem .35rem; background: #fffdf8; border: 1px solid var(--line); border-radius: .3rem; }
+  .floor-header { padding: .2rem .15rem 0; flex-wrap: wrap; }
+  .floor-header > div { min-width: 0; }
+  .service-key { width: 24px; height: 11px; border-radius: 2px; background: #315a55; }
+  .area-controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; margin: .8rem 0; }
+  .area-controls button { font-size: 1.1rem; min-height: 40px; }
+  .table-picker { max-width: 100%; margin-top: .3rem; color: var(--sage-dark); font-size: .78rem; padding: .3rem .35rem; background: #fffdf8; border: 1px solid var(--line); border-radius: .3rem; }
   .quiet-button {
     display: inline-flex;
     align-items: center;

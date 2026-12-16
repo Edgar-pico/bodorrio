@@ -1,4 +1,6 @@
-import { validPosition, type TablePosition } from '../salon-layout';
+import { validPosition } from '../salon-layout';
+import { serviceAreas, serviceIds, validServicePosition } from '../service-areas';
+import { moveServiceArea, readPositions } from './floor-positions';
 import type { SeatingChange, SeatingPerson, SeatingPlan, TableShape } from '../seating';
 import { getWeddingDatabase } from './supabase';
 
@@ -47,6 +49,14 @@ export function parseSeatingChange(value: unknown): SeatingChange | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const body = value as Record<string, unknown>;
 
+  if (body.action === 'move-area') {
+    const areaId = parseUuid(body.areaId);
+    const { position, previousPosition } = body;
+    if (!areaId || !serviceIds.includes(areaId) || !validServicePosition(position) ||
+        (previousPosition !== null && !validServicePosition(previousPosition))) return null;
+    return { action: 'move-area', areaId, position, previousPosition };
+  }
+
   if (body.action === 'move') {
     const tableId = parseUuid(body.tableId);
     const { position, previousPosition } = body;
@@ -78,11 +88,7 @@ export function parseSeatingChange(value: unknown): SeatingChange | null {
 }
 
 async function serializeSeating(snapshot: SeatingSnapshot): Promise<SeatingPlan> {
-  const { data, error } = await getWeddingDatabase()
-    .from('wedding_table_positions').select('table_id,x,y');
-  // Installations awaiting the position migration can still manage their guests.
-  if (error && error.code !== 'PGRST205' && error.code !== '42P01') throw error;
-  const positions = new Map<string, TablePosition>((data ?? []).map(row => [row.table_id, { x: row.x, y: row.y }]));
+  const positions = await readPositions();
 
   const people = snapshot.guests.flatMap((guest) => {
     const { id, invitationName, invitationCode, invitationMode, confirmedAdults, confirmedChildren } = guest;
@@ -119,7 +125,7 @@ async function serializeSeating(snapshot: SeatingSnapshot): Promise<SeatingPlan>
     })
   }));
 
-  return { tables, people };
+  return { tables, people, areas: serviceAreas(positions) };
 }
 
 export async function getSeatingPlan(): Promise<SeatingPlan> {
@@ -129,6 +135,11 @@ export async function getSeatingPlan(): Promise<SeatingPlan> {
 }
 
 export async function changeSeatingPlan(change: SeatingChange): Promise<SeatingPlan> {
+  if (change.action === 'move-area') {
+    await moveServiceArea(change.areaId, change.position, change.previousPosition);
+    return getSeatingPlan();
+  }
+
   if (change.action === 'move') {
     const { position, previousPosition } = change;
     const { error } = await getWeddingDatabase().rpc('admin_move_wedding_table', {

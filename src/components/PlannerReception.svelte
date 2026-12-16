@@ -64,7 +64,7 @@
       {/if}
     </div>
     <div class="workspace">
-      <section class="card"><h2>Croquis del salón</h2><ReceptionMap tables={report.tables} selected={table?.number} /></section>
+      <section class="card"><h2>Croquis del salón</h2><ReceptionMap tables={report.tables} areas={report.areas} selected={table?.number} /></section>
       <section class="card roster" bind:this={list} tabindex="-1" aria-label="Detalle de la mesa">
         <div class="row"><h2>Lugares por mesa</h2>
           <select aria-label="Elegir mesa" bind:value={tableNumber}>{#each report.tables as t}<option value={t.number}>Mesa {t.number}</option>{/each}</select></div>

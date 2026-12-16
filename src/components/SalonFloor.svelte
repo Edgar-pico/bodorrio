@@ -5,8 +5,12 @@
   import type { Seat, SeatingTable } from '../lib/seating';
   import { boundPosition, initialPosition, salon, samePosition, seatPosition, type TablePosition } from '../lib/salon-layout';
 
+  import { areaColors, boundServicePosition, serviceSize, type ServiceArea } from '../lib/service-areas';
+
+  type Movable = SeatingTable | ServiceArea;
   type Drag = {
-    tableId: string;
+    id: string;
+    isArea: boolean;
     pointerId: number;
     startX: number;
     startY: number;
@@ -18,15 +22,18 @@
   };
   type Props = {
     tables: SeatingTable[];
+    areas: ServiceArea[];
+    areaId: string;
     tableId: string;
     seatId: string;
     busy: boolean;
     occupantName: (seat: Seat) => string;
     onselect: (table: SeatingTable, seat: Seat | undefined, control: HTMLButtonElement) => void;
-    onmove: (table: SeatingTable, position: TablePosition, previous: TablePosition | null) => Promise<void>;
+    onarea: (area: ServiceArea, control: HTMLButtonElement) => void;
+    onmove: (item: Movable, position: TablePosition, previous: TablePosition | null) => Promise<void>;
   };
 
-  let { tables, tableId, seatId, busy, occupantName, onselect, onmove }: Props = $props();
+  let { tables, areas, areaId, tableId, seatId, busy, occupantName, onselect, onarea, onmove }: Props = $props();
   let surface: HTMLDivElement;
   let viewport: HTMLDivElement;
   let drag = $state<Drag | null>(null);
@@ -44,14 +51,24 @@
     };
   }
 
-  function start(event: PointerEvent & { currentTarget: HTMLButtonElement }, table: SeatingTable) {
+  function defaultPosition(item: Movable) {
+    return 'home' in item ? item.home : initialPosition(item.number);
+  }
+
+  function currentPosition(item: Movable) {
+    if (drag?.id === item.id) return drag.current;
+    if (pending?.id === item.id) return pending.position;
+    return item.position ?? defaultPosition(item);
+  }
+
+  function start(event: PointerEvent & { currentTarget: HTMLButtonElement }, item: Movable) {
     if (busy || drag || pending || event.button !== 0 || !event.isPrimary) return;
     suppressClick = '';
-    const origin = table.position ?? initialPosition(table.number);
+    const origin = item.position ?? defaultPosition(item);
     const pointer = point(event);
     drag = {
-      tableId: table.id, pointerId: event.pointerId,
-      startX: event.clientX, startY: event.clientY, origin, previous: table.position ?? null,
+      id: item.id, isArea: 'home' in item, pointerId: event.pointerId,
+      startX: event.clientX, startY: event.clientY, origin, previous: item.position ?? null,
       offset: { x: origin.x - pointer.x, y: origin.y - pointer.y }, current: origin, moved: false
     };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -61,35 +78,37 @@
     if (!drag || event.pointerId !== drag.pointerId) return;
     if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
     const pointer = point(event);
-    drag.current = boundPosition(pointer.x + drag.offset.x, pointer.y + drag.offset.y);
+    const bound = drag.isArea ? boundServicePosition : boundPosition;
+    drag.current = bound(pointer.x + drag.offset.x, pointer.y + drag.offset.y);
     drag.moved = true;
   }
 
-  async function commit(table: SeatingTable, position: TablePosition, previous: TablePosition | null) {
-    lastMovedId = table.id;
-    pending = { id: table.id, position };
+  async function commit(item: Movable, position: TablePosition, previous: TablePosition | null) {
+    lastMovedId = item.id;
+    pending = { id: item.id, position };
     try {
-      await onmove(table, position, previous);
+      await onmove(item, position, previous);
     } finally {
       pending = null;
     }
   }
 
-  function drop(event: PointerEvent & { currentTarget: HTMLButtonElement }, table: SeatingTable) {
+  function drop(event: PointerEvent & { currentTarget: HTMLButtonElement }, item: Movable) {
     if (!drag || event.pointerId !== drag.pointerId) return;
     track(event);
     const finished = drag;
     drag = null;
     if (!finished.moved) {
       if (event.pointerType === 'touch') {
-        suppressClick = table.id;
-        onselect(table, undefined, event.currentTarget);
+        suppressClick = item.id;
+        if ('home' in item) onarea(item, event.currentTarget);
+        else onselect(item, undefined, event.currentTarget);
       }
       return;
     }
-    suppressClick = table.id;
+    suppressClick = item.id;
     if (!samePosition(finished.origin, finished.current)) {
-      void commit(table, finished.current, finished.previous);
+      void commit(item, finished.current, finished.previous);
     }
   }
 
@@ -97,7 +116,7 @@
     if (drag?.pointerId === event.pointerId) drag = null;
   }
 
-  function nudge(event: KeyboardEvent, table: SeatingTable) {
+  function nudge(event: KeyboardEvent, item: Movable) {
     const steps: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]
     };
@@ -105,10 +124,11 @@
     if (!step) return;
     event.preventDefault();
     if (busy || pending || drag) return;
-    const previous = table.position ?? null;
-    const origin = previous ?? initialPosition(table.number);
-    const position = boundPosition(origin.x + step[0] * 5, origin.y + step[1] * 5);
-    if (!samePosition(position, origin)) void commit(table, position, previous);
+    const previous = item.position ?? null;
+    const origin = previous ?? defaultPosition(item);
+    const bound = 'home' in item ? boundServicePosition : boundPosition;
+    const position = bound(origin.x + step[0] * 5, origin.y + step[1] * 5);
+    if (!samePosition(position, origin)) void commit(item, position, previous);
   }
 
   async function zoom(to: number) {
@@ -122,7 +142,7 @@
 </script>
 
 <div class="map-tools">
-  <p>Arrastra el centro de una mesa para moverla. Toca una silla para asignarla.</p>
+  <p>Arrastra el centro de una mesa o cualquier rectángulo. Toca una silla para asignarla.</p>
   <div class="zoom" aria-label="Escala del croquis" role="group">
     <button type="button" aria-label="Reducir croquis" disabled={zoomIndex === 0 || !!drag} onclick={() => zoom(zoomIndex - 1)}>−</button>
     <span>{zoomLevels[zoomIndex]}%</span>
@@ -132,9 +152,31 @@
 <div class="viewport" bind:this={viewport}>
   <div class="map" bind:this={surface} style:width={zoomLevels[zoomIndex] + '%'}>
     <img src={mapUrl} width="2130" height="1320" draggable="false" alt="Croquis del {receptionRoomName}, con escenario al fondo, jardines a ambos lados y entrada principal al pie del plano." />
+    {#each areas as area (area.id)}
+      {@const pos = currentPosition(area)}
+      {@const colors = areaColors(area)}
+      <button type="button" class="service" class:principal={area.isHeadTable} class:recent={lastMovedId === area.id}
+        class:selected={areaId === area.id} class:held={drag?.id === area.id && drag.moved}
+        id={'map-area-' + area.id} aria-label={area.isHeadTable ? area.name : 'Zona de servicio · ' + area.name}
+        style:--area-fill={colors.fill} style:--area-edge={colors.border}
+        title={area.name + ' · Arrastra o usa las flechas para mover.'}
+        aria-pressed={areaId === area.id} aria-disabled={busy}
+        style:width={serviceSize.width / salon.width * 100 + '%'}
+        style:aspect-ratio={serviceSize.width + ' / ' + serviceSize.height}
+        style:left={100 * pos.x / salon.width + '%'} style:top={100 * pos.y / salon.height + '%'}
+        onpointerdown={(event) => start(event, area)} onpointermove={track}
+        onpointerup={(event) => drop(event, area)} onpointercancel={cancel} onlostpointercapture={cancel}
+        onkeydown={(event) => nudge(event, area)}
+        onclick={(event) => {
+          if (busy || (event.detail > 0 && suppressClick === area.id)) return;
+          onarea(area, event.currentTarget);
+        }}>
+        <span class:multiline={area.lines.length > 1}>{area.lines.join('\n')}</span>
+      </button>
+    {/each}
     {#each tables as table (table.id)}
-      {@const held = drag?.tableId === table.id}
-      {@const pos = held && drag ? drag.current : pending?.id === table.id ? pending.position : table.position ?? initialPosition(table.number)}
+      {@const held = drag?.id === table.id}
+      {@const pos = currentPosition(table)}
       {@const occupied = table.seats.filter((seat) => seat.personId).length}
       <div class="map-table" class:recent={lastMovedId === table.id} class:selected={tableId === table.id} class:held={held && drag?.moved}
         role="group" aria-label={'Mesa ' + table.number}
@@ -178,9 +220,20 @@
   .map { position: relative; aspect-ratio: 710 / 440; isolation: isolate; }
   .map img { display: block; width: 100%; height: 100%; pointer-events: none; user-select: none; }
   .map-table { display: block; pointer-events: none; position: absolute; aspect-ratio: 1; transform: translate(-50%,-50%); container-type: inline-size; user-select: none; }
-  .map-table.recent { z-index: 1; }
-  .map-table:focus-within, .map-table.selected { z-index: 2; }
-  .map-table.held { z-index: 3; filter: drop-shadow(0 2px 2px #24352555); }
+  .service {
+    position: absolute; display: grid; place-items: center; padding: 0; border: 0;
+    transform: translate(-50%, -50%); container-type: inline-size; user-select: none; touch-action: none;
+    background: var(--area-fill); color: white; border-radius: 5% / 13%; cursor: grab;
+    box-shadow: inset 0 0 0 1px var(--area-edge), 0 1px 2px #112b2330;
+  }
+  .service span { font: 650 15cqi/1.15 var(--sans); white-space: pre; pointer-events: none; }
+  .service span.multiline { font-size: 11.7cqi; }
+  .service.principal span { font-size: 13.5cqi; }
+  .service:hover, .service.selected { background: var(--area-edge); outline: 2px solid #bf9347; outline-offset: 1px; }
+  .service:active { cursor: grabbing; }
+  .recent { z-index: 1; }
+  .map-table:focus-within, .service:focus, .selected { z-index: 2; }
+  .held { z-index: 3; filter: drop-shadow(0 2px 2px #24352555); }
   .top, .chair { pointer-events: auto; position: absolute; display: grid; place-items: center; padding: 0; line-height: 1; }
   .top { inset: 23%; background: #eee5cf; color: #433524; border: 1px solid #a18a66; border-radius: 14%;
     font-family: var(--serif); font-weight: 700; font-size: 27cqi; touch-action: none; cursor: grab; }

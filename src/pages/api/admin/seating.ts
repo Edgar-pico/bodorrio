@@ -8,7 +8,7 @@ export const prerender = false;
 const sessionExpired = () => json({ message: 'Tu sesión venció. Inicia sesión nuevamente.' }, 401);
 
 function seatingSetupResponse(error: unknown, moving = false) {
-  if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'PGRST202') return null;
+  if (!error || typeof error !== 'object' || !('code' in error) || !['PGRST202', 'PGRST205', '42P01'].includes(String(error.code))) return null;
 
   return json({
     code: 'SEATING_SCHEMA_UNAVAILABLE',
@@ -36,6 +36,7 @@ const writeErrors = new Map<string, { message: string; status: number }>([
   ['SEATING_TARGET_NOT_FOUND', { message: 'La mesa o la silla ya no está disponible.', status: 404 }],
   ['SEATING_PERSON_UNAVAILABLE', { message: 'Este pase ya no está confirmado para la recepción. Actualiza el plano.', status: 409 }],
   ['SEATING_PERSON_ALREADY_SEATED', { message: 'Este invitado ya tiene una silla asignada. Actualiza el plano.', status: 409 }],
+  ['SERVICE_POSITION_CHANGED', { message: 'Otra persona movió esta zona. Revisa su posición actual e inténtalo de nuevo.', status: 409 }],
   ['SEATING_POSITION_CHANGED', { message: 'Otra persona movió esta mesa. Revisa su posición actual e inténtalo de nuevo.', status: 409 }],
   ['SEATING_CHANGED', { message: 'Otra acción cambió esta silla. Actualiza el plano e inténtalo de nuevo.', status: 409 }]
 ]);
@@ -67,7 +68,7 @@ export const PATCH: APIRoute = async ({ request, cookies }) => {
     if (knownError) return json({ message: knownError.message }, knownError.status);
 
     console.error('Administrator seating change failed', error);
-    return seatingSetupResponse(error, change.action === 'move') ?? json({ message: 'No pudimos guardar el cambio en el plano.' }, 503);
+    return seatingSetupResponse(error, change.action === 'move' || change.action === 'move-area') ?? json({ message: 'No pudimos guardar el cambio en el plano.' }, 503);
   }
 };
 
