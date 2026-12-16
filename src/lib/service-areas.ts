@@ -76,12 +76,20 @@ export function sameServicePosition(a: ServicePosition | null, b: ServicePositio
   return a?.x === b?.x && a?.y === b?.y && a?.rotation === b?.rotation;
 }
 
-export function parseServicePosition(id: string, value: unknown): ServicePosition | null {
-  const area = areas.find(item => item.id === id);
-  if (!area || !validPosition(value)) return null;
+// A legacy center can satisfy the database limits even if the current marker
+// would cross the border. Accept it for the compare-and-swap filter only.
+export function parseStoredPosition(value: unknown): ServicePosition | null {
+  if (!validPosition(value)) return null;
   // Older browsers sent just x and y before rotated markers were supported.
   const rotation = 'rotation' in value ? value.rotation : 0;
   if (typeof rotation !== 'number' || !Number.isInteger(rotation) || rotation < 0 || rotation > 359) return null;
-  const p = boundServicePosition(value.x, value.y, rotation, serviceSizeFor({ isBuffet: !!area.isBuffet }));
-  return p.x === value.x && p.y === value.y ? p : null;
+  return { x: value.x, y: value.y, rotation };
+}
+
+export function parseServicePosition(id: string, value: unknown): ServicePosition | null {
+  const area = areas.find(item => item.id === id);
+  const pos = parseStoredPosition(value);
+  if (!area || !pos) return null;
+  const p = boundServicePosition(pos.x, pos.y, pos.rotation, serviceSizeFor({ isBuffet: !!area.isBuffet }));
+  return sameServicePosition(p, pos) ? p : null;
 }

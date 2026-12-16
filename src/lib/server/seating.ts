@@ -1,5 +1,5 @@
 import { validPosition } from '../salon-layout';
-import { serviceAreas, parseServicePosition } from '../service-areas';
+import { serviceAreas, parseServicePosition, parseStoredPosition } from '../service-areas';
 import { moveServiceArea, readPositions } from './floor-positions';
 import type { SeatingChange, SeatingPerson, SeatingPlan, TableShape } from '../seating';
 import { getWeddingDatabase } from './supabase';
@@ -53,7 +53,7 @@ export function parseSeatingChange(value: unknown): SeatingChange | null {
     const areaId = parseUuid(body.areaId);
     if (!areaId) return null;
     const position = parseServicePosition(areaId, body.position);
-    const previousPosition = parseServicePosition(areaId, body.previousPosition);
+    const previousPosition = parseStoredPosition(body.previousPosition);
     if (!position || (body.previousPosition !== null && !previousPosition)) return null;
     return { action: 'move-area', areaId, position, previousPosition };
   }
@@ -142,8 +142,13 @@ export async function getSeatingPlan(): Promise<SeatingPlan> {
 
 export async function changeSeatingPlan(change: SeatingChange): Promise<SeatingPlan> {
   if (change.action === 'move-area') {
-    await moveServiceArea(change.areaId, change.position, change.previousPosition);
-    return getSeatingPlan();
+    // Read the rest of the plan before writing. The returned marker must come
+    // directly from the write, even if a subsequent read would be delayed.
+    const plan = await getSeatingPlan();
+    const area = plan.areas.find(item => item.id === change.areaId);
+    if (!area) throw new Error('SEATING_INVALID_CHANGE');
+    area.position = await moveServiceArea(change.areaId, change.position, change.previousPosition);
+    return plan;
   }
 
   if (change.action === 'move') {
