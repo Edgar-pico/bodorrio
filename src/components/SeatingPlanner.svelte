@@ -5,7 +5,7 @@
   import ReceptionDownload from './ReceptionDownload.svelte';
   import SalonFloor from './SalonFloor.svelte';
   import { samePosition, type TablePosition } from '../lib/salon-layout';
-  import { boundServicePosition, headTableColors, type ServiceArea } from '../lib/service-areas';
+  import { boundServicePosition, buffetColors, headTableColors, serviceSizeFor, type ServiceArea, type ServicePosition } from '../lib/service-areas';
   import type { Seat, SeatingChange, SeatingPerson, SeatingPlan, SeatingTable, TableShape } from '../lib/seating';
   import { changeDemoSeatingPlan, getDemoSeatingPlan } from '../lib/seating-demo';
 
@@ -18,6 +18,7 @@
   let moveNotice = $state(false);
   let tableId = $state('');
   let areaId = $state('');
+  let preview = $state<{ id: string; position: ServicePosition } | null>(null);
   let seatId = $state('');
   let choosingReplacement = $state(false);
   let query = $state('');
@@ -38,6 +39,10 @@
     searchText(person.name + ' ' + person.invitationName + ' ' + person.invitationCode).includes(searchNeedle)
   )));
   const selectedArea = $derived(plan?.areas.find(area => area.id === areaId));
+  const displayedAreas = $derived((plan?.areas ?? []).map(area =>
+    preview?.id === area.id ? { ...area, position: preview.position } : area
+  ));
+  const angle = $derived(preview?.position.rotation ?? selectedArea?.position?.rotation ?? 0);
   const selectedTable = $derived(plan?.tables.find((table) => table.id === tableId));
   const selectedSeat = $derived(selectedTable?.seats.find((seat) => seat.id === seatId));
   const draftPerson = $derived(filteredPeople.find((person) => person.id === draftPersonId));
@@ -96,6 +101,7 @@
   }
 
   function resetPicker() {
+    preview = null;
     query = '';
     draftPersonId = '';
     personName = '';
@@ -133,7 +139,7 @@
     }
   }
 
-  function selectArea(area: ServiceArea, control: HTMLButtonElement) {
+  async function selectArea(area: ServiceArea, control: HTMLButtonElement) {
     areaId = area.id;
     tableId = '';
     seatId = '';
@@ -141,8 +147,12 @@
     success = '';
     resetPicker();
     lastControl = control;
+    await tick();
     control.focus({ preventScroll: true });
     control.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    if (window.matchMedia('(max-width: 890px)').matches) {
+      editorHeading?.closest('.editor')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
   }
 
   async function returnToFloor() {
@@ -220,7 +230,8 @@
 
   async function moveItem(item: SeatingTable | ServiceArea, position: TablePosition, previousPosition: TablePosition | null) {
     if ('home' in item) {
-      await saveChange({ action: 'move-area', areaId: item.id, position, previousPosition },
+      const next = boundServicePosition(position.x, position.y, item.position?.rotation ?? 0, serviceSizeFor(item));
+      await saveChange({ action: 'move-area', areaId: item.id, position: next, previousPosition: item.position },
         'Posición guardada · ' + item.name);
     } else {
       await saveChange({ action: 'move', tableId: item.id, position, previousPosition },
@@ -230,8 +241,27 @@
 
   function shiftArea(area: ServiceArea, dx: number, dy: number) {
     const origin = area.position ?? area.home;
-    const position = boundServicePosition(origin.x + dx, origin.y + dy);
+    const position = boundServicePosition(origin.x + dx, origin.y + dy, area.position?.rotation ?? 0, serviceSizeFor(area));
     if (!samePosition(position, origin)) void moveItem(area, position, area.position);
+  }
+
+  // Slider input is local. Persist only the final angle on release, with the center
+  // adjusted just enough to stay on the map when rotating close to an edge.
+  function previewAngle(area: ServiceArea, degrees: number) {
+    const center = area.position ?? area.home;
+    const position = boundServicePosition(center.x, center.y, degrees, serviceSizeFor(area));
+    preview = { id: area.id, position };
+    return position;
+  }
+
+  async function rotateArea(area: ServiceArea, degrees: number) {
+    if (saving || loading) return;
+    const position = previewAngle(area, degrees);
+    if (position.rotation !== (area.position?.rotation ?? 0)) {
+      await saveChange({ action: 'move-area', areaId: area.id, position, previousPosition: area.position },
+        'Giro guardado · ' + area.name + ' · ' + position.rotation + '°');
+    }
+    preview = null;
   }
 
   function selectPerson() {
@@ -251,7 +281,7 @@
   <section class="intro" aria-labelledby="seating-title">
     <div>
       <h1 id="seating-title">Plano de mesas</h1>
-      <p>Acomoda las mesas y las zonas de servicio. Asigna los lugares de tus invitados confirmados.</p>
+      <p>Acomoda las mesas, gira los rectángulos y asigna los lugares de tus invitados confirmados.</p>
       {#if demo}<p class="demo-note">Invitados ficticios. Los cambios se guardan en este navegador.</p>{/if}
     </div>
     {#if plan}
@@ -293,8 +323,13 @@
                   <option value={table.id}>Mesa {table.number}</option>
                 {/each}
               </optgroup>
+              <optgroup label="Mesas de buffet">
+                {#each plan.areas.filter(a => a.isBuffet) as area (area.id)}
+                  <option value={area.id}>{area.name}</option>
+                {/each}
+              </optgroup>
               <optgroup label="Zonas de servicio">
-                {#each plan.areas.filter(a => !a.isHeadTable) as area (area.id)}
+                {#each plan.areas.filter(a => !a.isHeadTable && !a.isBuffet) as area (area.id)}
                   <option value={area.id}>{area.name}</option>
                 {/each}
               </optgroup>
@@ -309,9 +344,10 @@
           <li><span class="chair-figure occupied" aria-hidden="true"></span> Ocupada</li>
           <li><span class="chair-figure marked" aria-hidden="true"></span> Seleccionada</li>
           <li><span class="service-key" aria-hidden="true"></span> Zona de servicio</li>
+          <li><span class="service-key buffet-key" style:background={buffetColors.fill} aria-hidden="true"></span> Buffetera</li>
           <li><span class="service-key" style:background={headTableColors.fill} aria-hidden="true"></span> Mesa principal</li>
         </ul>
-        <SalonFloor tables={plan.tables} areas={plan.areas} {areaId} {tableId} {seatId} busy={loading || saving}
+        <SalonFloor tables={plan.tables} areas={displayedAreas} {areaId} {tableId} {seatId} busy={loading || saving}
           {occupantName} onselect={selectTable} onarea={selectArea} onmove={moveItem} />
         <div role="status">
           {#if moveNotice && saving}<p class="map-status">Guardando posición…</p>
@@ -323,7 +359,7 @@
       <aside class="editor" class:empty={!selectedTable && !selectedArea} aria-labelledby="editor-heading">
         {#if selectedTable || selectedArea}
           <div class="editor-top">
-            <p id="seating-current-location">{#if selectedTable}Mesa {selectedTable.number}{selectedSeat ? ' · Silla ' + selectedSeat.number : ''}{:else if selectedArea?.isHeadTable}Mesa de honor{:else}Zona de servicio{/if}</p>
+            <p id="seating-current-location">{#if selectedTable}Mesa {selectedTable.number}{selectedSeat ? ' · Silla ' + selectedSeat.number : ''}{:else if selectedArea?.isHeadTable}Mesa de honor{:else if selectedArea?.isBuffet}Mesa de buffet{:else}Zona de servicio{/if}</p>
             <button class="quiet-button return-button" type="button" onclick={returnToFloor} disabled={saving}>Volver al plano</button>
           </div>
         {/if}
@@ -333,7 +369,42 @@
 
         {#if selectedArea}
           {@const area = selectedArea}
-          <p class="muted">Arrastra el rectángulo o usa las flechas para ajustar su posición. Este rectángulo no ocupa sillas de invitados.</p>
+          <section class="rotation" aria-label={'Girar ' + area.name}>
+            <div class="rotation-header">
+              <label for="angle-slider">Giro</label>
+              <div class="angle-value">
+                <input type="number" min="0" max="359" step="1" inputmode="numeric" value={angle}
+                  aria-label="Ángulo en grados" disabled={saving || loading}
+                  onkeydown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                  onchange={(event) => {
+                    const field = event.currentTarget;
+                    if (field.value === '' || !field.validity.valid) { field.value = String(angle); return; }
+                    void rotateArea(area, field.valueAsNumber);
+                  }} />
+                <span aria-hidden="true">°</span>
+              </div>
+              <button type="button" class="reset-angle" disabled={saving || loading || angle === 0}
+                onclick={() => rotateArea(area, 0)}>Volver a 0°</button>
+            </div>
+            <input id="angle-slider" type="range" min="0" max="359" step="1" value={angle}
+              aria-valuetext={angle + ' grados'} disabled={saving || loading}
+              oninput={(event) => previewAngle(area, event.currentTarget.valueAsNumber)}
+              onpointercancel={() => { preview = null; }}
+              onchange={(event) => rotateArea(area, event.currentTarget.valueAsNumber)} />
+            <div class="turns">
+              {#each [-90, -15, 15, 90] as turn}
+                <button type="button" class="quiet-button" disabled={saving || loading}
+                  aria-label={'Girar ' + Math.abs(turn) + ' grados a la ' + (turn < 0 ? 'izquierda' : 'derecha')}
+                  onclick={() => rotateArea(area, angle + turn)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" class:reverse={turn < 0}>
+                    <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" />
+                  </svg>
+                  {Math.abs(turn)}°
+                </button>
+              {/each}
+            </div>
+          </section>
+          <p class="position-label">Posición</p>
           <div class="area-controls" role="group" aria-label={'Mover ' + area.name}>
             <button class="quiet-button" type="button" aria-label="Mover a la izquierda" disabled={loading || saving} onclick={() => shiftArea(area, -5, 0)}>←</button>
             <button class="quiet-button" type="button" aria-label="Mover hacia arriba" disabled={loading || saving} onclick={() => shiftArea(area, 0, -5)}>↑</button>
@@ -452,7 +523,7 @@
             </div>
           </fieldset>
         {:else}
-          <p class="muted">Selecciona una mesa para asignar sillas o cambiar su forma. Selecciona un rectángulo para mover la mesa principal o una zona de servicio.</p>
+          <p class="muted">Selecciona una mesa para asignar sillas o cambiar su forma. Elige la mesa principal, una buffetera o una zona de servicio para moverla o girarla.</p>
         {/if}
 
         {#if selectedTable && error && !moveNotice}<p class="notice error" role="alert">{error}</p>{/if}
@@ -579,7 +650,21 @@
   .floor-header { padding: .2rem .15rem 0; flex-wrap: wrap; }
   .floor-header > div { min-width: 0; }
   .service-key { width: 24px; height: 11px; border-radius: 2px; background: #315a55; }
-  .area-controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; margin: .8rem 0; }
+  .buffet-key { height: 7px; }
+  .rotation { margin: .9rem 0 .8rem; padding: .7rem; background: #f3f5ee; border: 1px solid #d8dfd0; border-radius: .55rem; }
+  .rotation-header, .angle-value { display: flex; align-items: center; gap: .5rem; }
+  .angle-value { gap: .1rem; font-weight: 650; color: var(--sage-dark); }
+  .angle-value input { width: 3.6rem; min-height: 32px; padding: .15rem .2rem; color: var(--sage-dark); text-align: center;
+    background: #fffefb; border: 1px solid #cccdbf; border-radius: .35rem; font: 650 .9rem var(--sans); }
+  .rotation label, .position-label { color: var(--sage-dark); font-size: .8rem; font-weight: 700; }
+  .reset-angle { margin-left: auto; color: var(--sage-dark); font-size: .75rem; font-weight: 650; padding: .4rem .1rem; }
+  .reset-angle:hover:enabled { text-decoration: underline; }
+  .rotation input[type=range] { display: block; margin: .15rem 0 .35rem; width: 100%; height: 32px; accent-color: #315a55; cursor: pointer; }
+  .area-controls, .turns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; }
+  .turns button { padding: .25rem; min-height: 38px; gap: .22rem; background: #fffefb; font-variant-numeric: tabular-nums; }
+  .turns svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
+  .turns .reverse { transform: scaleX(-1); }
+  .area-controls { margin: .4rem 0 .8rem; }
   .area-controls button { font-size: 1.1rem; min-height: 40px; }
   .table-picker { max-width: 100%; margin-top: .3rem; color: var(--sage-dark); font-size: .78rem; padding: .3rem .35rem; background: #fffdf8; border: 1px solid var(--line); border-radius: .3rem; }
   .quiet-button {

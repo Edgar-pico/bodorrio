@@ -1,5 +1,5 @@
-import { serviceAreas } from './service-areas';
-import { samePosition, type TablePosition } from './salon-layout';
+import { sameServicePosition, serviceAreas, type ServicePosition } from './service-areas';
+import { samePosition } from './salon-layout';
 import type { SeatingChange, SeatingPerson, SeatingPlan } from './seating';
 
 const storageKey = 'bodorrio.seating-demo.v1';
@@ -47,8 +47,10 @@ export function getDemoSeatingPlan(): SeatingPlan {
   if (!saved) return createDemoPlan();
   const plan = JSON.parse(saved) as SeatingPlan;
   // Reuse positions from earlier demos, including plans saved before service areas.
-  const positions = new Map<string, TablePosition>();
-  for (const area of plan.areas ?? []) if (area.position) positions.set(area.id, area.position);
+  const positions = new Map<string, ServicePosition>();
+  for (const area of plan.areas ?? []) if (area.position) {
+    positions.set(area.id, { ...area.position, rotation: area.position.rotation ?? 0 });
+  }
   plan.areas = serviceAreas(positions);
   return plan;
 }
@@ -58,7 +60,7 @@ export function changeDemoSeatingPlan(change: SeatingChange): SeatingPlan {
 
   if (change.action === 'move-area') {
     const area = plan.areas.find(item => item.id === change.areaId);
-    if (!area || (!samePosition(area.position, change.previousPosition) && !samePosition(area.position, change.position))) {
+    if (!area || (!sameServicePosition(area.position, change.previousPosition) && !sameServicePosition(area.position, change.position))) {
       throw new Error('Esta zona cambió de posición. Actualiza el plano e inténtalo de nuevo.');
     }
     area.position = change.position;

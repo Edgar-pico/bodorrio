@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf';
 import fontUrl from '../assets/pdf/DejaVuSans.ttf?url';
 import mapUrl from '../assets/croquis-salon.webp?url';
 import { initialPosition, salon } from './salon-layout';
-import { areaColors, serviceSize } from './service-areas';
+import { areaColors, serviceSizeFor } from './service-areas';
 import type { ReceptionReport } from './reception';
 
 async function fontData() {
@@ -55,6 +55,19 @@ function passSummary({ adults, children }: InvitationEntry) {
   if (adults) labels.push(adults === 1 ? '1 adulto' : adults + ' adultos');
   if (children) labels.push(children === 1 ? '1 niño' : children + ' niños');
   return labels.join('  ·  ');
+}
+
+// PDF matrices use points and a bottom-left origin. Rotate the entire marker
+// clockwise around the same center as the editor, including both lines of text.
+function rotateMarker(doc: jsPDF, x: number, y: number, degrees: number) {
+  if (!degrees) return;
+  const scale = doc.internal.scaleFactor;
+  const cx = x * scale, cy = (doc.internal.pageSize.getHeight() - y) * scale;
+  const radians = degrees * Math.PI / 180;
+  const c = Math.cos(radians), s = Math.sin(radians);
+  doc.setCurrentTransformationMatrix(doc.Matrix(
+    c, -s, s, c, (1 - c) * cx - s * cy, (1 - c) * cy + s * cx
+  ));
 }
 
 export async function downloadReceptionPdf(report: ReceptionReport) {
@@ -135,21 +148,26 @@ export async function downloadReceptionPdf(report: ReceptionReport) {
       y += 15;
     }
     doc.addImage(map, 'PNG', margin, y, inner, mapHeight);
-    const areaWidth = serviceSize.width * scale, areaHeight = serviceSize.height * scale;
     for (const area of report.areas) {
+      const serviceSize = serviceSizeFor(area);
+      const areaWidth = serviceSize.width * scale, areaHeight = serviceSize.height * scale;
       const p = area.position ?? area.home;
       const x = margin + p.x * scale, cy = y + p.y * scale;
       const colors = areaColors(area);
+      doc.saveGraphicsState();
+      rotateMarker(doc, x, cy, area.position?.rotation ?? 0);
       doc.setDrawColor(colors.border).setFillColor(colors.fill).setLineWidth(0.25);
       doc.roundedRect(x - areaWidth / 2, cy - areaHeight / 2, areaWidth, areaHeight, 3 * scale, 3 * scale, 'FD');
       doc.setFont('Invitados', 'normal').setTextColor('#FFFFFF').setFontSize(7);
       const widest = Math.max(...area.lines.map(line => doc.getTextWidth(line)));
-      const size = Math.min(area.lines.length === 1 ? 7 : area.isHeadTable ? 6.3 : 5.8, 7 * (areaWidth - 1.5) / widest);
+      const fontSize = area.isBuffet ? 6.1 : area.lines.length === 1 ? 7 : area.isHeadTable ? 6.3 : 5.8;
+      const size = Math.min(fontSize, 7 * (areaWidth - 1.5) / widest);
       doc.setFontSize(size);
       area.lines.forEach((line, i) => {
         const offset = (i - (area.lines.length - 1) / 2) * 2.45;
         doc.text(line, x, cy + offset + size * 0.12, { align: 'center' });
       });
+      doc.restoreGraphicsState();
     }
     for (const t of report.tables) {
       const p = t.position ?? initialPosition(t.number);

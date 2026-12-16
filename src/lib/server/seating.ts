@@ -1,5 +1,5 @@
 import { validPosition } from '../salon-layout';
-import { serviceAreas, serviceIds, validServicePosition } from '../service-areas';
+import { serviceAreas, parseServicePosition } from '../service-areas';
 import { moveServiceArea, readPositions } from './floor-positions';
 import type { SeatingChange, SeatingPerson, SeatingPlan, TableShape } from '../seating';
 import { getWeddingDatabase } from './supabase';
@@ -51,9 +51,10 @@ export function parseSeatingChange(value: unknown): SeatingChange | null {
 
   if (body.action === 'move-area') {
     const areaId = parseUuid(body.areaId);
-    const { position, previousPosition } = body;
-    if (!areaId || !serviceIds.includes(areaId) || !validServicePosition(position) ||
-        (previousPosition !== null && !validServicePosition(previousPosition))) return null;
+    if (!areaId) return null;
+    const position = parseServicePosition(areaId, body.position);
+    const previousPosition = parseServicePosition(areaId, body.previousPosition);
+    if (!position || (body.previousPosition !== null && !previousPosition)) return null;
     return { action: 'move-area', areaId, position, previousPosition };
   }
 
@@ -109,11 +110,16 @@ async function serializeSeating(snapshot: SeatingSnapshot): Promise<SeatingPlan>
   });
 
   const peopleById = new Map(people.map((person) => [person.id, person]));
+  // Keep guest tables on the original {x,y} API.
+  function tablePosition(id: string) {
+    const pos = positions.get(id);
+    return pos ? { x: pos.x, y: pos.y } : null;
+  }
   const tables = snapshot.tables.map(({ id, number, shape, seats }) => ({
     id,
     number,
     shape,
-    position: positions.get(id) ?? null,
+    position: tablePosition(id),
     seats: seats.map((seat) => {
       const person = peopleById.get(`${seat.guestId}:${seat.kind}:${seat.ordinal}`);
       return {

@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import mapUrl from '../assets/croquis-salon.webp?url';
   import { initialPosition, salon, type TablePosition } from '../lib/salon-layout';
-  import { areaColors, serviceSize, type ServiceArea } from '../lib/service-areas';
+  import { areaColors, serviceBounds, serviceSizeFor, type ServiceArea } from '../lib/service-areas';
   import type { FloorTable } from '../lib/reception';
   let { tables, areas, selected = null }: { tables: FloorTable[]; areas: ServiceArea[]; selected?: number | null } = $props();
   let zoomed = $state(false);
@@ -13,7 +13,9 @@
   // Try each side of the selected table without covering a service or another table.
   function placePointer(origin: TablePosition) {
     const obstacles = [
-      ...areas.map(area => ({ ...(area.position ?? area.home), ...serviceSize })),
+      ...areas.map(area => ({
+        ...(area.position ?? area.home), ...serviceBounds(area.position?.rotation ?? 0, serviceSizeFor(area))
+      })),
       ...tables.filter(t => t.number !== selected).map(t => ({
         ...(t.position ?? initialPosition(t.number)), width: 24, height: 24
       }))
@@ -45,13 +47,14 @@
     {#each areas as area (area.id)}
       {@const p = area.position ?? area.home}
       {@const colors = areaColors(area)}
-      <g transform={'translate(' + p.x + ' ' + p.y + ')'}>
+      {@const serviceSize = serviceSizeFor(area)}
+      {@const fontSize = area.isBuffet ? 8.3 : area.lines.length === 1 ? 9.5 : area.isHeadTable ? 8.4 : 7.3}
+      <g transform={`translate(${p.x} ${p.y}) rotate(${area.position?.rotation ?? 0})`}>
         <title>{area.name}</title>
         <rect x={-serviceSize.width / 2} y={-serviceSize.height / 2} width={serviceSize.width} height={serviceSize.height}
           rx="3" fill={colors.fill} stroke={colors.border} />
         {#each area.lines as line, i}
-          <text fill="white" y={area.lines.length === 1 ? 3.3 : i * 9 - 2}
-            font-size={area.lines.length === 1 ? 9.5 : area.isHeadTable ? 8.4 : 7.3}
+          <text fill="white" y={area.lines.length === 1 ? fontSize * 0.35 : i * 9 - 2} font-size={fontSize}
             textLength={line.length > 12 ? serviceSize.width - 6 : undefined} lengthAdjust="spacingAndGlyphs">{line}</text>
         {/each}
       </g>

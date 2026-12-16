@@ -5,12 +5,13 @@
   import type { Seat, SeatingTable } from '../lib/seating';
   import { boundPosition, initialPosition, salon, samePosition, seatPosition, type TablePosition } from '../lib/salon-layout';
 
-  import { areaColors, boundServicePosition, serviceSize, type ServiceArea } from '../lib/service-areas';
+  import { areaColors, boundServicePosition, serviceSizeFor, type AreaSize, type ServiceArea } from '../lib/service-areas';
 
   type Movable = SeatingTable | ServiceArea;
   type Drag = {
     id: string;
-    isArea: boolean;
+    size: AreaSize | null;
+    rotation: number;
     pointerId: number;
     startX: number;
     startY: number;
@@ -67,7 +68,9 @@
     const origin = item.position ?? defaultPosition(item);
     const pointer = point(event);
     drag = {
-      id: item.id, isArea: 'home' in item, pointerId: event.pointerId,
+      id: item.id, pointerId: event.pointerId,
+      size: 'home' in item ? serviceSizeFor(item) : null,
+      rotation: 'home' in item ? item.position?.rotation ?? 0 : 0,
       startX: event.clientX, startY: event.clientY, origin, previous: item.position ?? null,
       offset: { x: origin.x - pointer.x, y: origin.y - pointer.y }, current: origin, moved: false
     };
@@ -78,8 +81,8 @@
     if (!drag || event.pointerId !== drag.pointerId) return;
     if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
     const pointer = point(event);
-    const bound = drag.isArea ? boundServicePosition : boundPosition;
-    drag.current = bound(pointer.x + drag.offset.x, pointer.y + drag.offset.y);
+    const x = pointer.x + drag.offset.x, y = pointer.y + drag.offset.y;
+    drag.current = drag.size ? boundServicePosition(x, y, drag.rotation, drag.size) : boundPosition(x, y);
     drag.moved = true;
   }
 
@@ -126,8 +129,9 @@
     if (busy || pending || drag) return;
     const previous = item.position ?? null;
     const origin = previous ?? defaultPosition(item);
-    const bound = 'home' in item ? boundServicePosition : boundPosition;
-    const position = bound(origin.x + step[0] * 5, origin.y + step[1] * 5);
+    const x = origin.x + step[0] * 5, y = origin.y + step[1] * 5;
+    const position = 'home' in item
+      ? boundServicePosition(x, y, item.position?.rotation ?? 0, serviceSizeFor(item)) : boundPosition(x, y);
     if (!samePosition(position, origin)) void commit(item, position, previous);
   }
 
@@ -142,7 +146,7 @@
 </script>
 
 <div class="map-tools">
-  <p>Arrastra el centro de una mesa o cualquier rectángulo. Toca una silla para asignarla.</p>
+  <p>Arrastra para mover. Toca un rectángulo para girarlo o una silla para asignarla.</p>
   <div class="zoom" aria-label="Escala del croquis" role="group">
     <button type="button" aria-label="Reducir croquis" disabled={zoomIndex === 0 || !!drag} onclick={() => zoom(zoomIndex - 1)}>−</button>
     <span>{zoomLevels[zoomIndex]}%</span>
@@ -155,11 +159,14 @@
     {#each areas as area (area.id)}
       {@const pos = currentPosition(area)}
       {@const colors = areaColors(area)}
-      <button type="button" class="service" class:principal={area.isHeadTable} class:recent={lastMovedId === area.id}
+      {@const serviceSize = serviceSizeFor(area)}
+      {@const angle = area.position?.rotation ?? 0}
+      <button type="button" class="service" class:principal={area.isHeadTable} class:buffet={area.isBuffet} class:recent={lastMovedId === area.id}
         class:selected={areaId === area.id} class:held={drag?.id === area.id && drag.moved}
-        id={'map-area-' + area.id} aria-label={area.isHeadTable ? area.name : 'Zona de servicio · ' + area.name}
+        id={'map-area-' + area.id} aria-label={area.isHeadTable || area.isBuffet ? area.name : 'Zona de servicio · ' + area.name}
         style:--area-fill={colors.fill} style:--area-edge={colors.border}
-        title={area.name + ' · Arrastra o usa las flechas para mover.'}
+        style:--rotation={angle + 'deg'}
+        title={area.name + ' · ' + angle + '° · Selecciona para girar. Arrastra para mover.'}
         aria-pressed={areaId === area.id} aria-disabled={busy}
         style:width={serviceSize.width / salon.width * 100 + '%'}
         style:aspect-ratio={serviceSize.width + ' / ' + serviceSize.height}
@@ -222,13 +229,14 @@
   .map-table { display: block; pointer-events: none; position: absolute; aspect-ratio: 1; transform: translate(-50%,-50%); container-type: inline-size; user-select: none; }
   .service {
     position: absolute; display: grid; place-items: center; padding: 0; border: 0;
-    transform: translate(-50%, -50%); container-type: inline-size; user-select: none; touch-action: none;
+    transform: translate(-50%, -50%) rotate(var(--rotation)); container-type: inline-size; user-select: none; touch-action: none;
     background: var(--area-fill); color: white; border-radius: 5% / 13%; cursor: grab;
     box-shadow: inset 0 0 0 1px var(--area-edge), 0 1px 2px #112b2330;
   }
   .service span { font: 650 15cqi/1.15 var(--sans); white-space: pre; pointer-events: none; }
   .service span.multiline { font-size: 11.7cqi; }
   .service.principal span { font-size: 13.5cqi; }
+  .service.buffet span { font-size: 13.3cqi; }
   .service:hover, .service.selected { background: var(--area-edge); outline: 2px solid #bf9347; outline-offset: 1px; }
   .service:active { cursor: grabbing; }
   .recent { z-index: 1; }

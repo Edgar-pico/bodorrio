@@ -36,7 +36,8 @@ const writeErrors = new Map<string, { message: string; status: number }>([
   ['SEATING_TARGET_NOT_FOUND', { message: 'La mesa o la silla ya no está disponible.', status: 404 }],
   ['SEATING_PERSON_UNAVAILABLE', { message: 'Este pase ya no está confirmado para la recepción. Actualiza el plano.', status: 409 }],
   ['SEATING_PERSON_ALREADY_SEATED', { message: 'Este invitado ya tiene una silla asignada. Actualiza el plano.', status: 409 }],
-  ['SERVICE_POSITION_CHANGED', { message: 'Otra persona movió esta zona. Revisa su posición actual e inténtalo de nuevo.', status: 409 }],
+  ['SERVICE_POSITION_CHANGED', { message: 'Otra persona movió o giró este rectángulo. Revisa el croquis actualizado e inténtalo de nuevo.', status: 409 }],
+  ['SERVICE_ROTATION_MISSING', { message: 'Para guardar giros, ejecuta 202612150001_rotacion_croquis.sql en Supabase y vuelve a intentarlo.', status: 503 }],
   ['SEATING_POSITION_CHANGED', { message: 'Otra persona movió esta mesa. Revisa su posición actual e inténtalo de nuevo.', status: 409 }],
   ['SEATING_CHANGED', { message: 'Otra acción cambió esta silla. Actualiza el plano e inténtalo de nuevo.', status: 409 }]
 ]);
