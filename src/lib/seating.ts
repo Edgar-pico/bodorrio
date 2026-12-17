@@ -24,7 +24,16 @@ export type SeatingPerson = {
   requiresName: boolean;
 };
 export type SeatingPlan = { tables: SeatingTable[]; people: SeatingPerson[]; areas: ServiceArea[] };
+export type RenumberChange = {
+  action: 'renumber';
+  tableId: string;
+  expectedNumber: number;
+  newNumber: number;
+  otherTableId: string | null;
+};
+
 export type SeatingChange =
+  | RenumberChange
   | { action: 'move-area'; areaId: string; position: ServicePosition; previousPosition: ServicePosition | null }
   | { action: 'move'; tableId: string; position: TablePosition; previousPosition: TablePosition | null }
   | { action: 'assign'; seatId: string; personId: string; personName?: string; previousPersonId: string | null }

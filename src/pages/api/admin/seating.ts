@@ -32,6 +32,8 @@ export const GET: APIRoute = async ({ cookies }) => {
 
 const writeErrors = new Map<string, { message: string; status: number }>([
   ['SEATING_INVALID_CHANGE', { message: 'Revisa los datos del cambio.', status: 400 }],
+  ['SEATING_NUMBER_CHANGED', { message: 'La numeración cambió en otra sesión. Revisa las dos mesas y elige el número de nuevo.', status: 409 }],
+  ['SEATING_RENUMBER_MISSING', { message: 'Ejecuta 202612170001_cambiar_numero_mesas.sql en el SQL Editor del proyecto de Supabase y vuelve a intentarlo.', status: 503 }],
   ['SEATING_INVALID_NAME', { message: 'Escribe un nombre de entre 2 y 120 caracteres para este pase.', status: 400 }],
   ['SEATING_TARGET_NOT_FOUND', { message: 'La mesa o la silla ya no está disponible.', status: 404 }],
   ['SEATING_PERSON_UNAVAILABLE', { message: 'Este pase ya no está confirmado para la recepción. Actualiza el plano.', status: 409 }],
@@ -70,6 +72,9 @@ export const PATCH: APIRoute = async ({ request, cookies }) => {
     if (knownError) return json({ message: knownError.message }, knownError.status);
 
     console.error('Administrator seating change failed', error);
+    if (change.action === 'renumber') {
+      return json({ message: 'No se pudo confirmar la numeración. Actualiza el plano para verificarla.' }, 503);
+    }
     return seatingSetupResponse(error, change.action === 'move' || change.action === 'move-area') ?? json({ message: 'No pudimos guardar el cambio en el plano.' }, 503);
   }
 };

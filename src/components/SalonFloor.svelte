@@ -26,6 +26,7 @@
     areas: ServiceArea[];
     areaId: string;
     tableId: string;
+    swapTargetId?: string;
     seatId: string;
     busy: boolean;
     occupantName: (seat: Seat) => string;
@@ -34,7 +35,7 @@
     onmove: (item: Movable, position: TablePosition, previous: TablePosition | null) => Promise<void>;
   };
 
-  let { tables, areas, areaId, tableId, seatId, busy, occupantName, onselect, onarea, onmove }: Props = $props();
+  let { tables, areas, areaId, tableId, swapTargetId, seatId, busy, occupantName, onselect, onarea, onmove }: Props = $props();
   let surface: HTMLDivElement;
   let viewport: HTMLDivElement;
   let drag = $state<Drag | null>(null);
@@ -185,7 +186,7 @@
       {@const held = drag?.id === table.id}
       {@const pos = currentPosition(table)}
       {@const occupied = table.seats.filter((seat) => seat.personId).length}
-      <div class="map-table" class:recent={lastMovedId === table.id} class:selected={tableId === table.id} class:held={held && drag?.moved}
+      <div class="map-table" class:swap-target={swapTargetId === table.id} class:recent={lastMovedId === table.id} class:selected={tableId === table.id} class:held={held && drag?.moved}
         role="group" aria-label={'Mesa ' + table.number}
         style:width={salon.tableSize / salon.width * 100 + '%'}
         style:left={100 * pos.x / salon.width + '%'} style:top={100 * pos.y / salon.height + '%'}>
@@ -246,6 +247,12 @@
   .top { inset: 23%; background: #eee5cf; color: #433524; border: 1px solid #a18a66; border-radius: 14%;
     font-family: var(--serif); font-weight: 700; font-size: 27cqi; touch-action: none; cursor: grab; }
   .top.round { border-radius: 50%; }
+  .swap-target { z-index: 1; }
+  .swap-target .top { background: #335866; color: #fff; border-color: #213e4b; }
+  .swap-target::after {
+    content: ''; position: absolute; inset: -2%; outline: 2px dashed #335866;
+    outline-offset: 1px; border-radius: 32%; pointer-events: none;
+  }
   .top:active { cursor: grabbing; }
   .top:hover, .selected .top { background: #f0d69f; border-color: #856526; }
   .chair { transform: translate(-50%, -50%); width: 17%; height: 17%; border: 1px solid #a19680; border-radius: 30%;

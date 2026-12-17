@@ -6,7 +6,7 @@
   import SalonFloor from './SalonFloor.svelte';
   import { samePosition, type TablePosition } from '../lib/salon-layout';
   import { boundServicePosition, buffetColors, headTableColors, sameServicePosition, serviceSizeFor, type ServiceArea, type ServicePosition } from '../lib/service-areas';
-  import type { Seat, SeatingChange, SeatingPerson, SeatingPlan, SeatingTable, TableShape } from '../lib/seating';
+  import type { RenumberChange, Seat, SeatingChange, SeatingPerson, SeatingPlan, SeatingTable, TableShape } from '../lib/seating';
   import { changeDemoSeatingPlan, getDemoSeatingPlan } from '../lib/seating-demo';
 
   let { demo = false }: { demo?: boolean } = $props();
@@ -21,6 +21,9 @@
   let areaId = $state('');
   let preview = $state<{ id: string; position: ServicePosition } | null>(null);
   let seatId = $state('');
+  const tableNumbers = Array.from({ length: 20 }, (_, i) => i + 1);
+  let numberDraft = $state<RenumberChange | null>(null);
+  let numberNotice = $state(false);
   let choosingReplacement = $state(false);
   let query = $state('');
   let draftPersonId = $state('');
@@ -103,6 +106,8 @@
   }
 
   function resetPicker() {
+    numberDraft = null;
+    numberNotice = false;
     rotationNotice = false;
     preview = null;
     query = '';
@@ -173,6 +178,8 @@
   async function saveChange(change: SeatingChange, message: string) {
     if (saving || loading) return;
     saving = true;
+    numberNotice = change.action === 'renumber';
+    if (!numberNotice) numberDraft = null;
     rotationNotice = change.action === 'move-area' && preview?.id === change.areaId;
     moveNotice = !rotationNotice && (change.action === 'move' || change.action === 'move-area');
     error = '';
@@ -185,6 +192,14 @@
           throw new Error('El servidor devolvió otra posición o ángulo. Verifica que se publicó la actualización completa y que Supabase tiene la columna rotation_deg.');
         }
         preview = null;
+      }
+      if (change.action === 'renumber') {
+        const selected = next.tables.find(t => t.number === change.newNumber);
+        const other = next.tables.find(t => t.number === change.expectedNumber);
+        if (selected?.id !== change.tableId || (other?.id ?? null) !== change.otherTableId) {
+          throw new ApiError('La numeración del plano ha cambiado. Revisa ambas mesas antes de volver a intentar.', 409);
+        }
+        numberDraft = null;
       }
       plan = next;
       if (change.action === 'assign' || change.action === 'release') resetPicker();
@@ -205,6 +220,7 @@
           // Keep the original error visible if refreshing also fails.
         }
       }
+      numberNotice = change.action === 'renumber';
       error = reason instanceof Error ? reason.message : 'No pudimos guardar el cambio.';
     } finally {
       saving = false;
@@ -239,6 +255,28 @@
       seatId: seat.id,
       previousPersonId: seat.personId
     }, 'La silla ' + seat.number + ' quedó libre.');
+  }
+
+  function chooseNumber(newNumber: number) {
+    if (!plan || !selectedTable || loading || saving) return;
+    error = '';
+    success = '';
+    numberNotice = false;
+    numberDraft = newNumber === selectedTable.number ? null : {
+      action: 'renumber',
+      tableId: selectedTable.id,
+      expectedNumber: selectedTable.number,
+      newNumber,
+      otherTableId: plan.tables.find(item => item.number === newNumber)?.id ?? null
+    };
+  }
+
+  function confirmNumber() {
+    if (!numberDraft || numberDraft.tableId !== tableId) return;
+    const { expectedNumber, newNumber, otherTableId } = numberDraft;
+    void saveChange(numberDraft, otherTableId
+      ? 'Listo. La mesa ' + expectedNumber + ' ahora es la ' + newNumber + ' y la ' + newNumber + ' ahora es la ' + expectedNumber + '.'
+      : 'La mesa ' + expectedNumber + ' ahora es la ' + newNumber + '.');
   }
 
   function setShape(table: SeatingTable, shape: TableShape) {
@@ -388,7 +426,7 @@
           <li><span class="service-key buffet-key" style:background={buffetColors.fill} aria-hidden="true"></span> Buffetera</li>
           <li><span class="service-key" style:background={headTableColors.fill} aria-hidden="true"></span> Mesa principal</li>
         </ul>
-        <SalonFloor tables={plan.tables} areas={displayedAreas} {areaId} {tableId} {seatId} busy={floorLocked}
+        <SalonFloor tables={plan.tables} areas={displayedAreas} {areaId} {tableId} swapTargetId={numberDraft?.otherTableId ?? undefined} {seatId} busy={floorLocked}
           {occupantName} onselect={selectTable} onarea={selectArea} onmove={moveItem} />
         <div role="status">
           {#if moveNotice && saving}<p class="map-status">Guardando posición…</p>
@@ -475,6 +513,37 @@
           <button class="quiet-button" type="button" disabled={floorLocked || samePosition(area.position ?? area.home, area.home)}
             onclick={() => moveItem(area, area.home, area.position)}>Restablecer posición inicial</button>
         {:else if selectedTable}
+          <section class="renumber" aria-label="Numeración de la mesa">
+            <div class="number-row">
+              <label for="table-number">Cambiar número</label>
+              <select id="table-number" disabled={saving || loading}
+                value={numberDraft?.newNumber ?? selectedTable.number}
+                onchange={(event) => chooseNumber(Number(event.currentTarget.value))}>
+                {#each tableNumbers as number}
+                  <option value={number}>Mesa {number}</option>
+                {/each}
+              </select>
+            </div>
+            {#if numberDraft}
+              <div class="number-preview" aria-live="polite">
+                <strong>Mesa {numberDraft.expectedNumber}</strong>
+                <span aria-hidden="true">{numberDraft.otherTableId ? '⇄' : '→'}</span>
+                <strong class="new-number">Mesa {numberDraft.newNumber}</strong>
+              </div>
+              <p>{numberDraft.otherTableId
+                ? 'Se intercambian los números. Ambas mesas y sus invitados se quedan en su lugar.'
+                : 'Solo cambia el número. La mesa y sus invitados se quedan en su lugar.'}</p>
+              <div class="number-actions">
+                <button type="button" class="save-button" disabled={loading || saving} onclick={confirmNumber}>
+                  {saving ? 'Guardando…' : numberDraft.otherTableId ? 'Intercambiar números' : 'Guardar número'}
+                </button>
+                <button type="button" class="quiet-button" disabled={loading || saving}
+                  onclick={() => chooseNumber(selectedTable!.number)}>Cancelar</button>
+              </div>
+            {/if}
+            {#if numberNotice && error}<p class="notice error" role="alert">{error}</p>{/if}
+            {#if numberNotice && success}<p class="notice success" role="status">{success}</p>{/if}
+          </section>
           <div class="seat-list" role="group" aria-label={'Sillas de la mesa ' + selectedTable.number}>
             {#each selectedTable.seats as seat (seat.id)}
               <button type="button" class:occupied={!!seat.personId} class:marked={seatId === seat.id}
@@ -584,11 +653,11 @@
             </div>
           </fieldset>
         {:else}
-          <p class="muted">Selecciona una mesa para asignar sillas o cambiar su forma. Elige la mesa principal, una buffetera o una zona de servicio para moverla o girarla.</p>
+          <p class="muted">Selecciona una mesa para cambiar su número, ajustar su forma o asignar sillas. Elige la mesa principal, una buffetera o una zona de servicio para moverla o girarla.</p>
         {/if}
 
-        {#if selectedTable && error && !moveNotice}<p class="notice error" role="alert">{error}</p>{/if}
-        <div role="status">{#if success && !moveNotice}<p class="notice success">{success}</p>{/if}</div>
+        {#if selectedTable && error && !moveNotice && !numberNotice}<p class="notice error" role="alert">{error}</p>{/if}
+        <div role="status">{#if success && !moveNotice && !numberNotice && !rotationNotice}<p class="notice success">{success}</p>{/if}</div>
       </aside>
     </div>
   {:else if loading}
@@ -892,6 +961,28 @@
   }
   .save-button:hover:enabled { background: #354036; }
 
+  .renumber {
+    margin-top: .85rem; padding: .6rem .7rem; border-radius: .55rem;
+    border: 1px solid #d8dfd0; background: #f3f5ee; color: var(--sage-dark);
+  }
+  .number-row, .number-actions, .number-preview {
+    display: flex; align-items: center; gap: .45rem; flex-wrap: wrap;
+  }
+  .number-row { justify-content: space-between; }
+  .number-row label { font-size: .8rem; font-weight: 700; }
+  .number-row select {
+    font-size: .8rem; font-weight: 650; padding: .35rem .5rem; color: var(--sage-dark);
+    border: 1px solid #c2ccbd; border-radius: .35rem; background: #fffefb; min-height: 36px;
+  }
+  .number-row select:focus-visible { outline: 2px solid #866127; outline-offset: 2px; }
+  .number-preview { margin-top: .7rem; text-align: center; font-size: .82rem; }
+  .number-preview strong { flex: 1; padding: .35rem .2rem; border-radius: .35rem; background: #f0d69f; color: #433524; }
+  .number-preview .new-number { background: #335866; color: white; }
+  .number-preview span { font-size: 1.3rem; line-height: 1; }
+  .renumber p { font-size: .78rem; line-height: 1.43; margin-top: .55rem; overflow-wrap: anywhere; }
+  .number-actions { margin-top: .65rem; }
+  .number-actions .save-button { flex: 1; margin-top: 0; font-size: .76rem; }
+  .number-actions .quiet-button { min-height: 39px; }
   .shape-settings { margin-top: .8rem; }
   .shape-settings legend { margin-bottom: .38rem; }
   .shape-settings > div { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }

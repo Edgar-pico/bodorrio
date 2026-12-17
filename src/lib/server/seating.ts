@@ -45,9 +45,22 @@ function parseUuid(value: unknown) {
   return typeof value === 'string' && uuidRegex.test(value) ? value.toLowerCase() : null;
 }
 
+function validTableNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 20;
+}
+
 export function parseSeatingChange(value: unknown): SeatingChange | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const body = value as Record<string, unknown>;
+
+  if (body.action === 'renumber') {
+    const tableId = parseUuid(body.tableId);
+    const otherTableId = parseUuid(body.otherTableId);
+    const { expectedNumber, newNumber } = body;
+    if (!tableId || tableId === otherTableId || (!otherTableId && body.otherTableId !== null)
+      || !validTableNumber(expectedNumber) || !validTableNumber(newNumber) || expectedNumber === newNumber) return null;
+    return { action: 'renumber', tableId, expectedNumber, newNumber, otherTableId };
+  }
 
   if (body.action === 'move-area') {
     const areaId = parseUuid(body.areaId);
@@ -141,6 +154,18 @@ export async function getSeatingPlan(): Promise<SeatingPlan> {
 }
 
 export async function changeSeatingPlan(change: SeatingChange): Promise<SeatingPlan> {
+  if (change.action === 'renumber') {
+    const { error } = await getWeddingDatabase().rpc('admin_renumber_wedding_table', {
+      p_table_id: change.tableId,
+      p_expected_number: change.expectedNumber,
+      p_new_number: change.newNumber,
+      p_other_table_id: change.otherTableId
+    });
+    if (error?.code === 'PGRST202' || error?.code === '42883') throw new Error('SEATING_RENUMBER_MISSING');
+    if (error) throw error;
+    return getSeatingPlan();
+  }
+
   if (change.action === 'move-area') {
     // Read the rest of the plan before writing. The returned marker must come
     // directly from the write, even if a subsequent read would be delayed.
